@@ -370,10 +370,24 @@ func (bc *boligaCacher) FetchSales(addrs []*Address, progress *Progress, stats *
 			// and a radius search can carry ten thousand of them, which as one
 			// statement would run past the 65535 bind parameters Postgres
 			// accepts.
+			//
+			// Only the columns this fetch sets are updated. The structs were
+			// read when the lookup began, and a Boliga fetch takes long enough
+			// for other lookups to write the same rows meanwhile: a DAR id
+			// re-issued for the address (safeCreateOrGetAddrs), a BBR type
+			// (bbr.go). Updating every column put those back as they were read,
+			// and a stale DAR id could even collide with the row that now holds
+			// it and fail the whole lookup on the unique index.
 			if len(addrsToStore) > 0 {
 				return tx.Clauses(clause.OnConflict{
-					Columns:   []clause.Column{{Name: "id"}},
-					UpdateAll: true,
+					Columns: []clause.Column{{Name: "id"}},
+					DoUpdates: clause.AssignmentColumns([]string{
+						"boliga_collected_at",
+						"boliga_property_kind",
+						"boliga_building_size",
+						"boliga_rooms",
+						"boliga_built_year",
+					}),
 				}).CreateInBatches(addrsToStore, 50).Error
 			}
 			return nil
