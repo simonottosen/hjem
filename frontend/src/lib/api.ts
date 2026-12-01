@@ -102,6 +102,11 @@ export async function suggestAddresses(query: string, signal?: AbortSignal): Pro
     throw new Error("Kunne ikke kontakte serveren. Prøv igen.");
   });
   const data = await resp.json().catch(() => null);
+  // Too many requests is the one refusal worth explaining in the server's own
+  // words: it says to wait, where the others can only say to try again.
+  if (resp.status === 429 && typeof data?.error === "string") {
+    throw new Error(data.error.charAt(0).toUpperCase() + data.error.slice(1));
+  }
   if (!resp.ok || !Array.isArray(data)) {
     throw new Error("Adresserne kunne ikke hentes. Prøv igen.");
   }

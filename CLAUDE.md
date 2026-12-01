@@ -44,7 +44,7 @@ docker run -p 8080:8080 hjem
 ## Architecture
 
 ### Request lifecycle
-1. The page has the user pick the address from a live list (`GET /api/suggest?q=` → `[{titel, kind}]`, uncached, not charged; a `husnummer` row is a building, which the page opens to list its units, and an `adresse` row is picked), then choose a radius or draw an area. Frontend `POST /api/lookup` (the picked address + `ranges`, or address + a drawn `area` of `[lon, lat]` vertices — exactly one of the two) → immediate 202 Accepted carrying a `lookup_id`. Both are validated before the lookup is charged to the client's budget. To draw an area the page first calls `GET /api/locate?q=` (address → `{address, lat, lon}`, cached, not charged) to centre its map
+1. The page has the user pick the address from a live list (`GET /api/suggest?q=` → `[{titel, kind}]`, kept 10 minutes in memory, not charged to the lookup budget; a `husnummer` row is a building, which the page opens to list its units, and an `adresse` row is picked), then choose a radius or draw an area. Frontend `POST /api/lookup` (the picked address + `ranges`, or address + a drawn `area` of `[lon, lat]` vertices — exactly one of the two) → immediate 202 Accepted carrying a `lookup_id`. Both are validated before the lookup is charged to the client's budget. To draw an area the page first calls `GET /api/locate?q=` (address → `{address, lat, lon}`, cached, not charged to the lookup budget) to centre its map. Both address endpoints have their own per-client token buckets (suggest: burst 60, then 1/s; locate: burst 20, then 1 per 10 s; 429 with `Retry-After` beyond), refuse `Sec-Fetch-Site: cross-site` with 403, and every call to Adressevælgeren waits for one of 8 shared slots (`ratelimit.go`, `avGet`)
 2. Backend creates a session (`sessions.go`) and spawns a goroutine running `runLookup()` in `api.go`
 3. Frontend polls `GET /api/progress?id=<lookup_id>` every ~2s until `done: true`. A 404 means the session was replaced or expired, and the client stops polling instead of hanging
 4. Backend updates that session's own `Progress` struct (in `progress.go`) as each stage completes:
@@ -69,6 +69,7 @@ docker run -p 8080:8080 hjem
 - `models.go` — `Config` and the `Store` address streamer (the `Address` model is in `dawa.go`, `Sale` in `boliga.go`)
 - `progress.go` — Async progress tracking struct
 - `storedlookup.go` — Finished lookups kept 30 days under a share id (`StoredLookup`, pruned on each save) and `GET /api/result`
+- `ratelimit.go` — Per-client token buckets for `/api/suggest` and `/api/locate`, keyed by `clientKey` (`clientip.go`), and the cross-site refusal. The 8-slot cap on calls to Adressevælgeren is in `adressevaelger.go` (`avGet`), as is the suggest cache
 - `sessions.go` — Per-lookup sessions keyed by `lookup_id`: each owns a `Progress` and a cancel func, so concurrent users don't cancel each other. Caps active lookups at 8 (429 beyond), evicts finished ones after 15 min
 - `health.go` — `/api/health` + Prometheus `/metrics`
 - `app/main.go` — Entry point: flags, DB init, server start

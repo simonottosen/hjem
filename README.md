@@ -253,7 +253,7 @@ Example: `/download/csv?q=Palnatokesvej+34+5000&range=500`
 
 ### `GET /api/locate?q=<address>`
 
-Resolves an address to a point, so the page can centre its map before the user draws an area. Not counted against the per-client lookup limit; the answer is cached like a lookup's own address resolution.
+Resolves an address to a point, so the page can centre its map before the user draws an area. Not counted against the per-client lookup limit, but limited per client on its own: 20 at once, then one more every 10 seconds (`429` with `Retry-After` beyond). The answer is cached like a lookup's own address resolution.
 
 ```json
 { "address": "Flensborggade 40, 4. tv, 1669 København V", "lat": 55.6700, "lon": 12.5500 }
@@ -263,7 +263,9 @@ Resolves an address to a point, so the page can centre its map before the user d
 
 ### `GET /api/suggest?q=<text>`
 
-The addresses matching partly typed text, for the page's address list. A `husnummer` is a building (the page searches its title again to list its units); an `adresse` is a unit, or a house that is its own, and is what a lookup is run for. Text typed without Danish letters is retried with them restored when it matches nothing. Under 3 characters returns `[]`. Not cached and not counted against the per-client lookup limit; `502` when Adressevælgeren fails.
+The addresses matching partly typed text, for the page's address list. A `husnummer` is a building (the page searches its title again to list its units); an `adresse` is a unit, or a house that is its own, and is what a lookup is run for. Text typed without Danish letters is retried with them restored when it matches nothing. Under 3 characters returns `[]`. Answers are kept in memory for 10 minutes. Not counted against the per-client lookup limit, but limited per client on its own: 60 at once, then one more a second (`429` with `Retry-After` beyond). `502` when Adressevælgeren fails or is busy.
+
+Both address endpoints refuse a request a browser made for another website (`Sec-Fetch-Site: cross-site`) with `403`, and all calls to Adressevælgeren share 8 slots, so a crowd of clients slows the list down rather than getting the server blocked.
 
 ```json
 [{ "titel": "Flensborggade 40, 4. tv, 1669 København V", "kind": "adresse" }]
