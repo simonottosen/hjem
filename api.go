@@ -77,6 +77,10 @@ func NewServer(db *gorm.DB) *server {
 		stats:    NewHealthStats(),
 		results:  newLookupStore(db),
 		bbr:      &bbrCacher{db: db},
+
+		suggestLimit: newRateLimiter(suggestBurst, suggestEvery),
+		locateLimit:  newRateLimiter(locateBurst, locateEvery),
+		suggestions:  newSuggestCache(),
 	}
 }
 
@@ -89,6 +93,11 @@ type server struct {
 	// bbr is nil in tests that build a server by hand; property types then
 	// come from Boliga sales alone, as they always did.
 	bbr *bbrCacher
+	// Per-client limits and the address list's cache; nil, like bbr, in tests
+	// that build a server by hand. See ratelimit.go.
+	suggestLimit *rateLimiter
+	locateLimit  *rateLimiter
+	suggestions  *suggestCache
 }
 
 // fillPropertyKinds asks BBR for the types Boliga did not supply. After the
@@ -724,7 +733,7 @@ func (s *server) handleCSVDownload() http.HandlerFunc {
 // it already answered. It is not charged to the client's lookup budget: it is
 // one address resolution, not the minutes of work a lookup is — though a query
 // that matches nothing is not cached, so asking it again asks Adressevælger
-// again.
+// again. Hence a limit of its own per client (see ratelimit.go).
 func (s *server) handleLocate() http.HandlerFunc {
 	type Reply struct {
 		Address string  `json:"address"`
@@ -735,10 +744,18 @@ func (s *server) handleLocate() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
+		if refuseCrossSite(w, r) {
+			return
+		}
+
 		// Passed on untrimmed, as runLookup passes it, so both share a cache key.
 		query := r.URL.Query().Get("q")
 		if strings.TrimSpace(query) == "" {
 			replyJSONErr(w, errors.New("angiv en adresse"), http.StatusBadRequest)
+			return
+		}
+
+		if refuseOverLimit(w, r, s.locateLimit) {
 			return
 		}
 
@@ -768,12 +785,17 @@ func (s *server) handleLocate() http.HandlerFunc {
 const avSuggestMinLen = 3
 
 // handleSuggest lists addresses matching a partly typed query, for the page's
-// address list. Like handleLocate it is not charged to the lookup budget, and
-// unlike it nothing is cached: half-typed text is rarely asked twice, and the
-// page waits for a pause in typing before asking at all.
+// address list. Like handleLocate it is not charged to the lookup budget but
+// has a per-client limit of its own (see ratelimit.go), and its answers are
+// kept for a few minutes in memory (see suggestCache). Text too short to ask
+// about is answered without either, as it costs nothing.
 func (s *server) handleSuggest() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+
+		if refuseCrossSite(w, r) {
+			return
+		}
 
 		query := strings.TrimSpace(r.URL.Query().Get("q"))
 		if len([]rune(query)) < avSuggestMinLen {
@@ -781,11 +803,22 @@ func (s *server) handleSuggest() http.HandlerFunc {
 			return
 		}
 
+		// Charged before the cache is read: the limit is on asking, and a
+		// cached answer is cheap for us but not free.
+		if refuseOverLimit(w, r, s.suggestLimit) {
+			return
+		}
+
+		if found, ok := s.suggestions.get(query); ok {
+			replyJSON(w, found, http.StatusOK)
+			return
+		}
 		found, err := avSuggest(query)
 		if err != nil {
 			replyJSONErr(w, err, http.StatusBadGateway)
 			return
 		}
+		s.suggestions.put(query, found)
 		replyJSON(w, found, http.StatusOK)
 	}
 }

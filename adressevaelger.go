@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -225,9 +226,34 @@ type avBatchResponse struct {
 	Adresser []avAddress `json:"adresser"`
 }
 
+// avMaxInFlight caps our requests to Adressevælgeren in flight at once, from
+// every caller together. The per-client limits stop one client; many clients
+// at once — a bot spread over many addresses — would still add up, and it is
+// our one IP and token the service sees and could block. Past the cap a
+// request waits its turn, so a crowd makes the address list slower rather than
+// getting us shut out. Eight is as many as there are lookup slots, each of
+// which asks the service one request at a time.
+const avMaxInFlight = 8
+
+var avSlots = make(chan struct{}, avMaxInFlight)
+
+// avSlotWait is how long a request waits for a turn before giving up. A var so
+// tests can shorten it.
+var avSlotWait = 5 * time.Second
+
+// ErrAVBusy reaches the page as the reason an address could not be looked up.
+var ErrAVBusy = errors.New("adresseopslaget har travlt lige nu — prøv igen om et øjeblik")
+
 // avGet issues a GET against Adressevælgeren, injecting the mandatory token, and
 // decodes the JSON body into out.
 func avGet(path string, query url.Values, out any) error {
+	select {
+	case avSlots <- struct{}{}:
+	case <-time.After(avSlotWait):
+		return ErrAVBusy
+	}
+	defer func() { <-avSlots }()
+
 	u, err := url.Parse(avBaseURL() + path)
 	if err != nil {
 		return fmt.Errorf("invalid Adressevælger URL: %w", err)
@@ -370,6 +396,74 @@ func avSuggest(query string) ([]avSuggestion, error) {
 		return out, nil
 	}
 	return []avSuggestion{}, nil
+}
+
+// suggestCache keeps the address list's answers for a few minutes. Most
+// people type the same street names letter by letter, so the same prefixes
+// are asked again and again; answered from here they are quicker for the
+// person and cost Adressevælgeren nothing, which is also all a bot cycling
+// through common prefixes gets. Ten minutes because the list is of addresses,
+// which change over months, and in memory because a half-typed street is not
+// worth a database row. A nil one caches nothing, for tests that build a
+// server by hand.
+type suggestCache struct {
+	mu      sync.Mutex
+	entries map[string]suggestEntry
+	now     func() time.Time
+}
+
+type suggestEntry struct {
+	rows []avSuggestion
+	at   time.Time
+}
+
+const (
+	suggestCacheTTL = 10 * time.Minute
+	// About 10 rows of a line each per entry, so a few megabytes when full.
+	suggestCacheMax = 10000
+)
+
+func newSuggestCache() *suggestCache {
+	return &suggestCache{entries: map[string]suggestEntry{}, now: time.Now}
+}
+
+// The service ignores case, so the key does too.
+func suggestKey(query string) string { return strings.ToLower(query) }
+
+func (c *suggestCache) get(query string) ([]avSuggestion, bool) {
+	if c == nil {
+		return nil, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[suggestKey(query)]
+	if !ok || c.now().Sub(e.at) >= suggestCacheTTL {
+		return nil, false
+	}
+	return e.rows, true
+}
+
+func (c *suggestCache) put(query string, rows []avSuggestion) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	if len(c.entries) >= suggestCacheMax {
+		for k, e := range c.entries {
+			if now.Sub(e.at) >= suggestCacheTTL {
+				delete(c.entries, k)
+			}
+		}
+		// Still full of live entries, which takes ten thousand different
+		// prefixes in ten minutes: start over rather than grow, since losing
+		// the cache costs only speed.
+		if len(c.entries) >= suggestCacheMax {
+			clear(c.entries)
+		}
+	}
+	c.entries[suggestKey(query)] = suggestEntry{rows: rows, at: now}
 }
 
 // avTranslitRules maps ASCII stand-ins to the Danish letters they represent.

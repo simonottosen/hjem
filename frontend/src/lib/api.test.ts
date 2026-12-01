@@ -82,4 +82,17 @@ it("lists the addresses matching what has been typed", async () => {
 
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 502, json: async () => ({ error: "x" }) }));
   await expect(suggestAddresses("Flensborggade")).rejects.toThrow("Adresserne kunne ikke hentes. Prøv igen.");
+
+  // Over the limit, the server's explanation says to wait.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: async () => ({ error: "for mange adresseopslag fra denne forbindelse — vent et øjeblik" }),
+    })
+  );
+  await expect(suggestAddresses("Flensborggade")).rejects.toThrow(
+    "For mange adresseopslag fra denne forbindelse — vent et øjeblik"
+  );
 });
