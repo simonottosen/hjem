@@ -59,6 +59,84 @@ func TestSessionStoreCancelHoldsSlotUntilLookupReturns(t *testing.T) {
 	}
 }
 
+// A new search replacing the client's own running one stops it no sooner than
+// a closed tab does, so the replaced lookup keeps its slot until it returns —
+// and a replacement the cap has no room for is refused before the old one is
+// cancelled.
+func TestSessionStoreReplacedLookupHoldsSlotUntilItReturns(t *testing.T) {
+	st, _ := newTestStore()
+
+	mine, _ := st.Create("")
+	for i := 1; i < st.maxActive; i++ {
+		if _, err := st.Create(""); err != nil {
+			t.Fatalf("Create %d of %d: %v", i+1, st.maxActive, err)
+		}
+	}
+
+	if _, err := st.Create(mine.ID); !errors.Is(err, ErrTooManySessions) {
+		t.Fatalf("replacing at the cap: got err %v, want ErrTooManySessions", err)
+	}
+	if mine.ctx.Err() != nil {
+		t.Error("a refused replacement cancelled the search the client already had")
+	}
+
+	// Below the cap, the replacement is admitted and the old lookup told to
+	// stop, but it is still running and still counted.
+	other, _ := st.Get(lastOtherID(st, mine.ID))
+	other.Progress.Update(StageDone, "Færdig!", 0, 0)
+	next, err := st.Create(mine.ID)
+	if err != nil {
+		t.Fatalf("replacing below the cap: %v", err)
+	}
+	if mine.ctx.Err() == nil {
+		t.Error("the replaced lookup was not cancelled")
+	}
+	if _, ok := st.Get(mine.ID); ok {
+		t.Error("the replaced session is still readable")
+	}
+	if _, err := st.Create(""); !errors.Is(err, ErrTooManySessions) {
+		t.Fatalf("while the replaced lookup may still run: got err %v, want ErrTooManySessions", err)
+	}
+
+	st.Release(mine)
+	if _, err := st.Create(""); err != nil {
+		t.Fatalf("the replaced lookup has returned but its slot was not given back: %v", err)
+	}
+	if _, ok := st.Get(next.ID); !ok {
+		t.Error("the replacement itself was dropped")
+	}
+}
+
+// lastOtherID returns the id of some running session other than skip.
+func lastOtherID(st *sessionStore, skip string) string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for id, sess := range st.sessions {
+		if id != skip && !sess.Progress.Finished() {
+			return id
+		}
+	}
+	return ""
+}
+
+// A finished search holds no slot and has no goroutine left to release it,
+// so replacing it drops it straight away.
+func TestSessionStoreReplacingAFinishedLookupDropsIt(t *testing.T) {
+	st, _ := newTestStore()
+	done, _ := st.Create("")
+	done.Progress.Update(StageDone, "Færdig!", 0, 0)
+
+	if _, err := st.Create(done.ID); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	st.mu.Lock()
+	_, kept := st.sessions[done.ID]
+	st.mu.Unlock()
+	if kept {
+		t.Error("a replaced finished session was kept, waiting on a Release that will never come")
+	}
+}
+
 func TestSessionStoreCancelUnknown(t *testing.T) {
 	st, _ := newTestStore()
 	st.Create("")

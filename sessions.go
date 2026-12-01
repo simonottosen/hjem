@@ -217,15 +217,23 @@ func (st *sessionStore) Create(previousID string) (*lookupSession, error) {
 
 	st.evictLocked()
 
-	// An abandoned one is already cancelled and keeps its slot until its
-	// goroutine returns; see Cancel.
-	if prev, ok := st.sessions[previousID]; ok && !prev.abandoned {
-		prev.cancel()
-		delete(st.sessions, previousID)
-	}
-
+	// The previous lookup still counts here: being replaced stops it no sooner
+	// than a closed tab does, so it keeps its slot until its goroutine returns
+	// (see Cancel). Checked before it is cancelled, so a refusal leaves the
+	// client the search it already had rather than neither.
 	if n := st.countActiveLocked(); n >= st.maxActive {
 		return nil, fmt.Errorf("%w (%d aktive)", ErrTooManySessions, n)
+	}
+
+	// An abandoned one is already cancelled. A finished one holds no slot and
+	// has no goroutine left to release it, so it goes now.
+	if prev, ok := st.sessions[previousID]; ok && !prev.abandoned {
+		prev.cancel()
+		if prev.Progress.Finished() {
+			delete(st.sessions, previousID)
+		} else {
+			prev.abandoned = true
+		}
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
