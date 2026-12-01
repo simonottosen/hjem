@@ -78,6 +78,43 @@ it("cuts a lasso that runs on past its start down to the loop", () => {
   expect(selfIntersects(loop)).toBe(false);
 });
 
+// Round a circle from the top and on past the start by a fifth of a turn,
+// drifting just inside the line already drawn, never across it. Taken as
+// drawn, the edge closing the ring cuts back across the stroke.
+function insideOvershoot(): [number, number][] {
+  const stroke: [number, number][] = [];
+  for (let i = 0; i <= 72; i++) {
+    const a = -Math.PI / 2 + (i / 60) * 2 * Math.PI;
+    const r = 96 * (1 - 0.15 * Math.max(0, (i - 55) / 17));
+    stroke.push([300 + r * Math.cos(a) + (i < 3 ? -8 * (3 - i) : 0), 160 + r * Math.sin(a)]);
+  }
+  return stroke;
+}
+
+it("closes a lasso that runs on inside its start, without crossing it", () => {
+  const stroke = insideOvershoot();
+  expect(selfIntersects(stroke)).toBe(true);
+
+  const loop = trimLasso(stroke);
+
+  expect(selfIntersects(loop)).toBe(false);
+  // Most of the circle survives: only the overshoot goes.
+  expect(loop.length).toBeGreaterThan(50);
+  expect(loop.length).toBeLessThan(stroke.length);
+});
+
+// The same stroke drawn the other way round starts inside the loop instead:
+// a finger set down a little short of where the outline begins.
+it("closes a lasso that sets down inside its loop", () => {
+  const stroke = insideOvershoot().reverse();
+  expect(selfIntersects(stroke)).toBe(true);
+
+  const loop = trimLasso(stroke);
+
+  expect(selfIntersects(loop)).toBe(false);
+  expect(loop.length).toBeGreaterThan(50);
+});
+
 it("leaves a lasso that does not cross itself as drawn", () => {
   const stroke: [number, number][] = [
     [0, 0],
