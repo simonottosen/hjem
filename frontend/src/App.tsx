@@ -3,7 +3,7 @@ import { ExternalLink, Pencil } from "lucide-react";
 import { useSearch } from "@/hooks/useSearch";
 import { useProgress } from "@/hooks/useProgress";
 import { useFilteredData } from "@/hooks/useFilteredData";
-import { useStoredResult, writeSearchLink, type FullSearchLink } from "@/hooks/useStoredResult";
+import { useStoredResult, writeSearchLink, type FullSearchLink, type LinkProblem } from "@/hooks/useStoredResult";
 import { SearchForm, type AreaMode } from "@/components/SearchForm";
 import { areaM2, formatKm2, type LonLat } from "@/lib/area";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,42 @@ function Footer() {
   );
 }
 
+// Shown on the landing page when the link it was opened with could not be
+// shown. In the style of the no-sales notice: nothing is broken on the page,
+// the link just did not lead anywhere this time.
+function LinkProblemNotice({
+  problem,
+  addressFilled,
+  onRetry,
+  retrying,
+}: {
+  problem: LinkProblem;
+  addressFilled: boolean;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
+  return (
+    <div role="alert" className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      {problem === "failed" ? (
+        <>
+          <p>
+            Det gemte resultat fra linket kunne ikke hentes lige nu.
+            {addressFilled && " Adressen er udfyldt herunder, hvis du hellere vil søge igen."}
+          </p>
+          <Button size="sm" variant="outline" onClick={onRetry} disabled={retrying}>
+            Prøv igen
+          </Button>
+        </>
+      ) : (
+        <p>
+          Resultatet fra linket gemmes ikke længere — resultater gemmes i 30 dage. Find adressen
+          herunder for at søge igen.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const { data, isLoading, error, search, setResult, setSearchError } = useSearch();
   const { progress, map, startPolling, reset } = useProgress();
@@ -52,6 +88,8 @@ export default function App() {
   // as soon as the user touches it. One click on the area toggle would
   // otherwise turn the CSV link into a download of a different search.
   const [searched, setSearched] = useState<FullSearchLink | null>(null);
+  // Why the link the page was opened with could not be shown, if it could not.
+  const [linkProblem, setLinkProblem] = useState<LinkProblem | null>(null);
   // Above results the form folds into a line saying what was searched, and
   // opens again on request.
   const [formOpen, setFormOpen] = useState(false);
@@ -127,8 +165,9 @@ export default function App() {
     }
   }, [query, range, mode, area, runSearch]);
 
-  const linkPending = useStoredResult(
+  const { pending: linkPending, retry: retryLink } = useStoredResult(
     (stored) => {
+      setLinkProblem(null);
       const full = {
         query: stored.query,
         range: String(stored.ranges[0] ?? range),
@@ -146,6 +185,7 @@ export default function App() {
       setResult(stored.result);
     },
     (link) => {
+      setLinkProblem(null);
       const full = {
         query: link.query,
         range: link.range ?? range,
@@ -158,6 +198,18 @@ export default function App() {
         setArea(full.area);
       }
       runSearch(full);
+    },
+    (problem, link) => {
+      setLinkProblem(problem);
+      // Filled in, not searched: see useStoredResult.
+      if (link) {
+        setQuery(link.query);
+        setRange(link.range ?? range);
+        if (link.area) {
+          setMode("area");
+          setArea(link.area);
+        }
+      }
     }
   );
 
@@ -192,6 +244,14 @@ export default function App() {
               kvadratmeterpriser og estimeret værdi.
             </p>
           </div>
+          {linkProblem && (
+            <LinkProblemNotice
+              problem={linkProblem}
+              addressFilled={!!query}
+              onRetry={retryLink}
+              retrying={linkPending}
+            />
+          )}
           <SearchForm {...searchFormProps} />
           {linkPending && (
             <p className="text-center text-sm text-muted-foreground">Henter gemt resultat...</p>

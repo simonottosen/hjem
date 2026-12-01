@@ -12,6 +12,7 @@ vi.mock("@/components/AreaPicker", () => ({ AreaPicker: () => <div>kort</div> })
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   window.history.replaceState(null, "", "/");
 });
 
@@ -106,4 +107,47 @@ it("searches a linked address straight away, without the list", async () => {
   expect(screen.getByText("Flensborggade 40, 4. tv, 1669 København V")).toBeTruthy();
   expect(screen.getByText(/Radius 500 m/)).toBeTruthy();
   expect(new URLSearchParams(window.location.search).get("f")).toBeNull();
+});
+
+// A result that could not be fetched may still exist: the page says so and
+// offers to try again, with the address filled in but not searched.
+it("says when a linked result could not be fetched, and searches nothing", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const fetch = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+  vi.stubGlobal("fetch", fetch);
+  window.history.replaceState(null, "", "/?lookup=abc&q=Flensborggade+40%2C+4.+tv%2C+1669+K%C3%B8benhavn+V&r=500");
+
+  render(<App />);
+
+  await screen.findByText(/Det gemte resultat fra linket kunne ikke hentes/);
+  expect(screen.getByText(/Adressen er udfyldt herunder/)).toBeTruthy();
+  expect(screen.getByText("Flensborggade 40, 4. tv, 1669 København V")).toBeTruthy();
+  expect(fetch.mock.calls.some((c) => c[0] === "/api/lookup")).toBe(false);
+
+  const stored: StoredLookup = {
+    query: "Flensborggade 40, 4. tv, 1669 København V",
+    ranges: [500],
+    filter: 1,
+    created_at: "2026-11-02T12:40:12Z",
+    result: { primary_idx: 0, addresses: [], sales: [], ranges: null, sqmeters: { global: {}, projections: [] } },
+  };
+  fetch.mockResolvedValue({ ok: true, status: 200, json: async () => stored });
+  fireEvent.click(screen.getByRole("button", { name: "Prøv igen" }));
+
+  await screen.findByText(/Ingen sammenlignelige salg fundet/);
+  expect(screen.queryByText(/kunne ikke hentes/)).toBeNull();
+});
+
+// Expired, and no address in the link to search instead.
+it("says when a linked result has expired and the link has no address", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({ ok: false, status: 404, json: async () => ({ error: "ukendt eller udløbet resultat" }) })
+  );
+  window.history.replaceState(null, "", "/?lookup=abc");
+
+  render(<App />);
+
+  await screen.findByText(/Resultatet fra linket gemmes ikke længere/);
+  expect(screen.queryByRole("button", { name: "Prøv igen" })).toBeNull();
 });

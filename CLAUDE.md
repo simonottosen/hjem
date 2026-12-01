@@ -78,7 +78,7 @@ docker run -p 8080:8080 hjem
 - `src/App.tsx` — Root state: search params, progress polling, result
 - `src/hooks/useSearch.ts` — POST /api/lookup
 - `src/hooks/useProgress.ts` — Poll /api/progress, parse result
-- `src/hooks/useStoredResult.ts` — Read/write the `?lookup=&q=&r=` (or `a=`) link; on load, render a stored result or start the linked search
+- `src/hooks/useStoredResult.ts` — Read/write the `?lookup=&q=&r=` (or `a=`) link; on load, render a stored result, or start the linked search when the result has expired. A failed fetch (network, 5xx) is reported rather than treated as expired: the page offers to try again and fills in, but does not run, the linked search. An expired link with no `q=` says so
 - `src/hooks/useFilteredData.ts` — Client-side exclusion filtering
 - `src/lib/compute.ts` — Client-side comps, sqm stats, projections
 - `src/lib/api.ts` — fetch() wrappers
