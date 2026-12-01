@@ -44,7 +44,7 @@ docker run -p 8080:8080 hjem
 ## Architecture
 
 ### Request lifecycle
-1. Frontend `POST /api/lookup` (address + `ranges`, or address + a drawn `area` of `[lon, lat]` vertices — exactly one of the two) → immediate 202 Accepted carrying a `lookup_id`. Both are validated before the lookup is charged to the client's budget. To draw an area the page first calls `GET /api/locate?q=` (address → `{address, lat, lon}`, cached, not charged) to centre its map
+1. The page has the user pick the address from a live list (`GET /api/suggest?q=` → `[{titel, kind}]`, uncached, not charged; a `husnummer` row is a building, which the page opens to list its units, and an `adresse` row is picked), then choose a radius or draw an area. Frontend `POST /api/lookup` (the picked address + `ranges`, or address + a drawn `area` of `[lon, lat]` vertices — exactly one of the two) → immediate 202 Accepted carrying a `lookup_id`. Both are validated before the lookup is charged to the client's budget. To draw an area the page first calls `GET /api/locate?q=` (address → `{address, lat, lon}`, cached, not charged) to centre its map
 2. Backend creates a session (`sessions.go`) and spawns a goroutine running `runLookup()` in `api.go`
 3. Frontend polls `GET /api/progress?id=<lookup_id>` every ~2s until `done: true`. A 404 means the session was replaced or expired, and the client stops polling instead of hanging
 4. Backend updates that session's own `Progress` struct (in `progress.go`) as each stage completes:
@@ -53,13 +53,13 @@ docker run -p 8080:8080 hjem
    - Comps estimation (weighted by recency, size, rooms, age, distance)
    - Square-meter aggregation by year
    - Dingeo valuations (optional, skipped if FlareSolverr unavailable)
-5. The finished response is stored (`storedlookup.go`) under a share id, separate from the `lookup_id`, and returned as `result_id`. The page writes `?lookup=<result_id>&q=…&r=…&f=…` (or `a=<polyline>` in place of `r=` for an area) into the address bar; opening that link fetches `GET /api/result?id=` and renders without re-running the lookup. Stored results expire after 30 days, after which the link falls back to searching `q` afresh
+5. The finished response is stored (`storedlookup.go`) under a share id, separate from the `lookup_id`, and returned as `result_id`. The page writes `?lookup=<result_id>&q=…&r=…` (or `a=<polyline>` in place of `r=` for an area) into the address bar; opening that link fetches `GET /api/result?id=` and renders without re-running the lookup. A `q=` link needs no pick from the list. The outlier filter is no longer the user's choice: every search sends `filter_below_std: 1` (`OUTLIER_FILTER_SIGMA` in `lib/api.ts`), and an older link's `f=` is ignored. Stored results expire after 30 days, after which the link falls back to searching `q` afresh
 
 ### Backend files
 - `api.go` — HTTP routes, `handleLookup`, `runLookup` orchestration, `handleLocate`. `/download/csv` takes `a=<polyline>` (Google encoded polyline, precision 5) as an alternative to `range=`
 - `area.go` — drawn-area search: `validateArea` (rounds to 1e-5°, the link's polyline precision, so lookup, link and CSV search one ring under one cache key; 3–200 vertices, inside Denmark, simple ring, 100 m² to π·1000² m² measured in EPSG:25832), `areaWKT` (numbers re-formatted from the projected floats, never copied from the request, because the WKT is inlined into the GraphQL text), `decodePolyline`. A `DARNearbySearch` with `Area` set searches it instead of the circle and is cache-keyed by a SHA-256 of its WKT, because the key is the cache table's primary key; an area is filed under range key `0`
 - `boliga.go` — Boliga.dk scraper with DB caching
-- `adressevaelger.go` — Adressevælgeren: free-text address search (phonetic → ASCII re-spelling → `/vask/` for historical designations; dead addresses and interval matches are rejected rather than substituted), plus batch enrichment of DAR results with street/postal/municipality
+- `adressevaelger.go` — Adressevælgeren: free-text address search (phonetic → ASCII re-spelling → `/vask/` for historical designations; dead addresses and interval matches are rejected rather than substituted), `avSuggest` for the page's address list (the same phonetic search, with the ASCII re-spelling on a miss), plus batch enrichment of DAR results with street/postal/municipality
 - `datafordeler.go` — Datafordeleren DAR GraphQL radius search + EPSG:25832 projection. DAR caps a page at 1000 nodes and rejects a larger `first`, so all three queries are cursor-paginated via `darPostAll`; reading one page silently under-samples dense areas
 - `dawa.go` — the `Address` model plus `dawaCacher` (the URL-keyed, 365-day address query cache shared by `AVFuzzySearch` and `DARNearbySearch`; failed *and* empty results are deliberately not cached). No DAWA client remains — the service shut down 1 Oct 2026 and only the `Dawa*` names are legacy
 - `bbr.go` — BBR property types for addresses no Boliga sale has typed: one batched `BBR_Enhed` query by DAR address id, unit usage code (`enh020`) mapped to Boliga's four kinds, stored on the address for a year. `Address.PropertyKind()` prefers Boliga's type, and the comps filter compares that
@@ -77,10 +77,12 @@ docker run -p 8080:8080 hjem
 - `src/App.tsx` — Root state: search params, progress polling, result
 - `src/hooks/useSearch.ts` — POST /api/lookup
 - `src/hooks/useProgress.ts` — Poll /api/progress, parse result
-- `src/hooks/useStoredResult.ts` — Read/write the `?lookup=&q=&r=&f=` link; on load, render a stored result or start the linked search
+- `src/hooks/useStoredResult.ts` — Read/write the `?lookup=&q=&r=` (or `a=`) link; on load, render a stored result or start the linked search
 - `src/hooks/useFilteredData.ts` — Client-side exclusion filtering
 - `src/lib/compute.ts` — Client-side comps, sqm stats, projections
 - `src/lib/api.ts` — fetch() wrappers
+- `src/components/SearchForm.tsx` — The search in steps: pick the address, choose radius or drawn area, search
+- `src/components/AddressCombobox.tsx` — The live address list (debounced `/api/suggest`, keyboard and ARIA combobox); a building opens to its units
 - `src/components/ui/` — Radix UI primitives (tabs, card, button, etc.)
 
 ## Behavioral guidelines

@@ -762,6 +762,34 @@ func (s *server) handleLocate() http.HandlerFunc {
 	}
 }
 
+// avSuggestMinLen is the shortest query worth listing addresses for. Two
+// letters match half a country's street names, and the list would change
+// completely with the third.
+const avSuggestMinLen = 3
+
+// handleSuggest lists addresses matching a partly typed query, for the page's
+// address list. Like handleLocate it is not charged to the lookup budget, and
+// unlike it nothing is cached: half-typed text is rarely asked twice, and the
+// page waits for a pause in typing before asking at all.
+func (s *server) handleSuggest() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		query := strings.TrimSpace(r.URL.Query().Get("q"))
+		if len([]rune(query)) < avSuggestMinLen {
+			replyJSON(w, []avSuggestion{}, http.StatusOK)
+			return
+		}
+
+		found, err := avSuggest(query)
+		if err != nil {
+			replyJSONErr(w, err, http.StatusBadGateway)
+			return
+		}
+		replyJSON(w, found, http.StatusOK)
+	}
+}
+
 func (s *server) handleProgress() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -840,6 +868,7 @@ func (s *server) Routes() *http.ServeMux {
 	mux.Handle("/dist/", s.handleDist())
 	mux.HandleFunc("/api/lookup", s.handleLookup())
 	mux.HandleFunc("/api/locate", s.handleLocate())
+	mux.HandleFunc("/api/suggest", s.handleSuggest())
 	mux.HandleFunc("/api/progress", s.handleProgress())
 	mux.HandleFunc("/api/result", s.handleResult())
 	mux.HandleFunc("/api/boliga/ingest", s.handleBoligaIngest())

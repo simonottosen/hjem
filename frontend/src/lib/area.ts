@@ -142,22 +142,37 @@ function crossingAt(a: Point, b: Point, c: Point, d: Point): [number, number] | 
 // How much of a stroke, by length, may be cut off at each end.
 const LASSO_TAIL_SHARE = 1 / 4;
 
-// A lasso rarely ends exactly where it began: the finger runs on past the
-// start, or sets down a little before the loop proper. Either way the stroke
-// crosses itself near its ends, and taken as drawn the ring would be refused
-// as self-crossing. This cuts the stroke at that crossing and keeps the loop
-// between, the area the user plainly meant. Only a crossing within the first
-// and last quarter of the stroke counts, so a figure eight, which crosses
-// nearer the middle, is left whole to be refused rather than quietly halved.
-// Of those, the cut that keeps the longest loop wins. Screen pixels in, as for
-// simplify; a stroke with no such crossing comes back as it was.
-export function trimLasso(points: Point[]): Point[] {
-  const n = points.length;
+// How far along a stroke each of its points lies, and the stroke's length.
+function lengthsAlong(points: Point[]): { along: number[]; total: number } {
   const along = [0];
-  for (let k = 1; k < n; k++) {
+  for (let k = 1; k < points.length; k++) {
     along.push(along[k - 1] + Math.hypot(points[k][0] - points[k - 1][0], points[k][1] - points[k - 1][1]));
   }
-  const total = along[n - 1] ?? 0;
+  return { along, total: along[along.length - 1] ?? 0 };
+}
+
+function pointAt(a: Point, b: Point, t: number): Point {
+  return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+}
+
+// A lasso rarely ends exactly where it began: the finger runs on past the
+// start, or sets down a little before the loop proper. Taken as drawn, the
+// ring would then be refused as self-crossing, so this cuts the stroke down to
+// the loop the user plainly meant. Only a crossing within the first or last
+// quarter of the stroke counts, so a figure eight, which crosses nearer the
+// middle, is left whole to be refused rather than quietly halved. Screen
+// pixels in, as for simplify; a stroke with no such crossing comes back as it
+// was.
+export function trimLasso(points: Point[]): Point[] {
+  return closeLoop(cutAtOwnCrossing(points));
+}
+
+// The overshoot that crosses the stroke's own beginning: cut at that crossing
+// and keep the loop between. Of the crossings near both ends, the cut that
+// keeps the longest loop wins.
+function cutAtOwnCrossing(points: Point[]): Point[] {
+  const n = points.length;
+  const { along, total } = lengthsAlong(points);
   const headEnd = total * LASSO_TAIL_SHARE;
   const tailStart = total * (1 - LASSO_TAIL_SHARE);
   let best: { i: number; j: number; at: Point; kept: number } | null = null;
@@ -172,8 +187,7 @@ export function trimLasso(points: Point[]): Point[] {
       const posJ = along[j] + tu[1] * (along[j + 1] - along[j]);
       if (posI > headEnd || posJ < tailStart) continue;
       if (!best || posJ - posI > best.kept) {
-        const [a, b] = [points[i], points[i + 1]];
-        best = { i, j, at: [a[0] + tu[0] * (b[0] - a[0]), a[1] + tu[0] * (b[1] - a[1])], kept: posJ - posI };
+        best = { i, j, at: pointAt(points[i], points[i + 1], tu[0]), kept: posJ - posI };
       }
       // Walking j down from the end, the first crossing is this i's longest.
       break;
@@ -182,6 +196,38 @@ export function trimLasso(points: Point[]): Point[] {
   if (!best) return points.slice();
   const loop = [best.at, ...points.slice(best.i + 1, best.j + 1)];
   return loop.length >= 3 ? loop : points.slice();
+}
+
+// The overshoot that never crosses the stroke — run on just inside it, say.
+// The ring is closed by a straight edge from the stroke's end back to its
+// start, and that edge then cuts across the stroke instead. Cut the stroke
+// where it does: near the end, keep the stroke up to that point and let the
+// closing edge finish the loop from there; near the start, the same the other
+// way round.
+function closeLoop(points: Point[]): Point[] {
+  const n = points.length;
+  if (n < 4) return points;
+  const { along, total } = lengthsAlong(points);
+  const headEnd = total * LASSO_TAIL_SHARE;
+  const tailStart = total * (1 - LASSO_TAIL_SHARE);
+  const end = points[n - 1];
+  const start = points[0];
+  let best: { loop: Point[]; kept: number } | null = null;
+  // The first and last segments share a point with the closing edge, so
+  // they meet it by construction.
+  for (let k = 1; k + 2 < n; k++) {
+    const tu = crossingAt(points[k], points[k + 1], end, start);
+    if (!tu) continue;
+    const pos = along[k] + tu[0] * (along[k + 1] - along[k]);
+    const at = pointAt(points[k], points[k + 1], tu[0]);
+    if (pos >= tailStart && (!best || pos > best.kept)) {
+      best = { loop: [...points.slice(0, k + 1), at], kept: pos };
+    }
+    if (pos <= headEnd && (!best || total - pos > best.kept)) {
+      best = { loop: [at, ...points.slice(k + 1)], kept: total - pos };
+    }
+  }
+  return best && best.loop.length >= 3 ? best.loop : points;
 }
 
 // Projected flat around the ring's own centre, which over a few kilometres is

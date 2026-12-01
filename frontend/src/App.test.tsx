@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import App from "./App";
 import type { StoredLookup } from "@/lib/types";
+
+// The drawing map needs WebGL, which jsdom has not got; whether it is shown is
+// all that matters here.
+vi.mock("@/components/AreaPicker", () => ({ AreaPicker: () => <div>kort</div> }));
 
 afterEach(() => {
   cleanup();
@@ -39,7 +43,7 @@ it("says when a linked result with no sales was made", async () => {
   expect(screen.getByText(/Resultat fra/).textContent).toContain("2. nov. 2026");
 });
 
-// A drawn search has no radius to go back to; showing the radius dropdown
+// A drawn search has no radius to go back to; showing the radius buttons
 // would make the next search a different one from the result on screen.
 it("restores a linked result's drawn area", async () => {
   const stored: StoredLookup = {
@@ -69,7 +73,37 @@ it("restores a linked result's drawn area", async () => {
   render(<App />);
 
   await screen.findByText(/Prøv at tegne et større område/);
-  expect(screen.getByRole("button", { name: "Tegn område" }).getAttribute("aria-pressed")).toBe("true");
+  // Above the result, the search is one line until asked to change.
+  expect(screen.getByText(/Tegnet område 0,1\d km²/)).toBeTruthy();
+  expect(screen.queryByRole("radiogroup", { name: "Område" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Ændr søgning" }));
+
+  expect(screen.getByRole("radio", { name: /Tegn på kortet/ }).getAttribute("aria-checked")).toBe("true");
   expect(screen.getByText(/Område: 0,1\d km²/)).toBeTruthy();
-  expect(screen.queryByRole("combobox", { name: "Søgeradius" })).toBeNull();
+  expect(screen.queryByRole("radiogroup", { name: "Søgeradius" })).toBeNull();
+});
+
+// A link gives the address outright: it does not have to be picked again.
+it("searches a linked address straight away, without the list", async () => {
+  const fetch = vi.fn().mockResolvedValue({
+    ok: true,
+    status: 202,
+    json: async () => ({ lookup_id: "abc", ingest_token: "t" }),
+  });
+  vi.stubGlobal("fetch", fetch);
+  window.history.replaceState(null, "", "/?q=Flensborggade+40%2C+4.+tv%2C+1669+K%C3%B8benhavn+V&r=500&f=-1");
+
+  render(<App />);
+
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/lookup", expect.anything()));
+  const body = JSON.parse(fetch.mock.calls.find((c) => c[0] === "/api/lookup")![1].body);
+  expect(body).toMatchObject({
+    q: "Flensborggade 40, 4. tv, 1669 København V",
+    ranges: [500],
+    filter_below_std: 1,
+  });
+  expect(screen.getByText("Flensborggade 40, 4. tv, 1669 København V")).toBeTruthy();
+  expect(screen.getByText(/Radius 500 m/)).toBeTruthy();
+  expect(new URLSearchParams(window.location.search).get("f")).toBeNull();
 });

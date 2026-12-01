@@ -32,7 +32,7 @@ afterEach(() => {
 
 async function startSearch() {
   const hook = renderHook(() => useSearch());
-  await act(() => hook.result.current.search("Vestergade 1", 250, 0, () => {}));
+  await act(() => hook.result.current.search("Vestergade 1", 250, () => {}));
   return hook;
 }
 

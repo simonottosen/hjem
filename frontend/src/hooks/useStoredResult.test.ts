@@ -65,7 +65,7 @@ it("searches the linked address when the stored result is gone", async () => {
   const { result } = renderHook(() => useStoredResult(onStored, onLink));
 
   await waitFor(() =>
-    expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: "500", filter: "2" })
+    expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: "500" })
   );
   expect(result.current).toBe(false);
   expect(onStored).not.toHaveBeenCalled();
@@ -80,7 +80,7 @@ it("searches a bare address link straight away, on the form's defaults", () => {
 
   expect(result.current).toBe(false);
   expect(onLink).toHaveBeenCalledTimes(1);
-  expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: undefined, filter: undefined });
+  expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: undefined });
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -97,14 +97,16 @@ it("does nothing on a page opened without a link", () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("ignores a radius or filter the form does not offer", () => {
+// f= is from when the page let the user pick the outlier filter. The filter
+// is fixed now, so an old link's f= is read past, whatever it says.
+it("ignores a radius the form does not offer, and any filter", () => {
   openAt("?q=Flensborggade%2040&r=abc&f=0");
   stubFetch(200, {});
   const onLink = vi.fn();
 
   renderHook(() => useStoredResult(vi.fn(), onLink));
 
-  expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: undefined, filter: undefined });
+  expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: undefined });
 });
 
 // Flensborggade and the blocks east of it, about 0.1 km².
@@ -115,7 +117,7 @@ const AREA: [number, number][] = [
 ];
 
 it("writes a drawn area into the link in place of the radius", () => {
-  writeSearchLink({ query: "Flensborggade 40", range: "250", filter: "1", area: AREA });
+  writeSearchLink({ query: "Flensborggade 40", range: "250", area: AREA });
   const params = new URLSearchParams(window.location.search);
   expect(params.get("r")).toBeNull();
   expect(params.get("a")).toBe(encodePolyline(AREA));
@@ -123,7 +125,6 @@ it("writes a drawn area into the link in place of the radius", () => {
   expect(readSearchLink(window.location.search).link).toEqual({
     query: "Flensborggade 40",
     range: undefined,
-    filter: "1",
     area: AREA,
   });
 });
@@ -135,7 +136,7 @@ it("searches a linked drawn area", () => {
 
   renderHook(() => useStoredResult(vi.fn(), onLink));
 
-  expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: undefined, filter: "2", area: AREA });
+  expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: undefined, area: AREA });
 });
 
 // Garbage, and a well-formed polyline the server would refuse (a bow-tie),
@@ -147,18 +148,17 @@ it("ignores a linked area that is not a usable one", () => {
     expect(readSearchLink(`?q=Flensborggade%2040&r=500&a=${encodeURIComponent(bad)}`).link).toEqual({
       query: "Flensborggade 40",
       range: "500",
-      filter: undefined,
       area: undefined,
     });
   }
 });
 
 it("writes a link that reads back as the same search", () => {
-  writeSearchLink({ query: "Flensborggade 40, 4. tv", range: "750", filter: "-1" }, "abc");
+  writeSearchLink({ query: "Flensborggade 40, 4. tv", range: "750" }, "abc");
   const params = new URLSearchParams(window.location.search);
   expect(params.get("lookup")).toBe("abc");
   expect(params.get("q")).toBe("Flensborggade 40, 4. tv");
   expect(params.get("r")).toBe("750");
-  expect(params.get("f")).toBe("-1");
+  expect(params.get("f")).toBeNull();
   expect(params.get("a")).toBeNull();
 });

@@ -42,7 +42,6 @@ export function useSearch() {
     async (
       query: string,
       range: number,
-      filter: number,
       onStarted: (session: LookupSession) => void,
       area?: LonLat[]
     ) => {
@@ -51,7 +50,7 @@ export function useSearch() {
       setData(null);
 
       try {
-        const session = await startLookup(query, range, filter, lookupIdRef.current, area);
+        const session = await startLookup(query, range, lookupIdRef.current, area);
         lookupIdRef.current = session.lookupId;
         inFlightRef.current = true;
         onStarted(session); // Signal that polling should begin

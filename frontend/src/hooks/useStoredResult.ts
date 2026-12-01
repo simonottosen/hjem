@@ -3,24 +3,24 @@ import type { StoredLookup } from "@/lib/types";
 import { fetchStoredResult } from "@/lib/api";
 import { checkArea, decodePolyline, encodePolyline, type LonLat } from "@/lib/area";
 
-// A search as a link carries it. Radius and filter are optional: a link
-// typed or pasted by hand with only an address still works, on the form's
-// defaults. An area, when there is one, is the search's instead of the radius.
+// A search as a link carries it. The radius is optional: a link typed or
+// pasted by hand with only an address still works, on the form's default. An
+// area, when there is one, is the search's instead of the radius. Older links
+// also carry f=, the outlier filter the page once let the user choose; it is
+// now fixed (see OUTLIER_FILTER_SIGMA), so f= is read past rather than obeyed.
 export interface SearchLink {
   query: string;
   range?: string;
-  filter?: string;
   area?: LonLat[];
 }
 
 // A search ready to run: every option settled, and an area only if drawn.
 export type FullSearchLink = Required<Omit<SearchLink, "area">> & Pick<SearchLink, "area">;
 
-// The options SearchForm offers. A link is text anyone can edit, and a value
-// outside these would leave its select blank and send the server a radius or
-// filter nobody could have picked, so anything else counts as absent.
-const RANGES = ["250", "500", "750", "1000"];
-const FILTERS = ["-1", "1", "2", "3"];
+// The radii SearchForm offers. A link is text anyone can edit, and a value
+// outside these would select no button and send the server a radius nobody
+// could have picked, so anything else counts as absent.
+export const RANGES = ["250", "500", "750", "1000"];
 
 function option(value: string | null, allowed: string[]): string | undefined {
   return value !== null && allowed.includes(value) ? value : undefined;
@@ -46,7 +46,6 @@ export function readSearchLink(search: string): {
       ? {
           query,
           range: option(params.get("r"), RANGES),
-          filter: option(params.get("f"), FILTERS),
           area: drawnArea(params.get("a")),
         }
       : null,
@@ -62,7 +61,6 @@ export function writeSearchLink(link: FullSearchLink, resultId?: string) {
   params.set("q", link.query);
   if (link.area) params.set("a", encodePolyline(link.area));
   else params.set("r", link.range);
-  params.set("f", link.filter);
   window.history.replaceState(null, "", `?${params}`);
 }
 
