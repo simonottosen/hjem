@@ -1,11 +1,12 @@
 import { useState, useCallback } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Pencil } from "lucide-react";
 import { useSearch } from "@/hooks/useSearch";
 import { useProgress } from "@/hooks/useProgress";
 import { useFilteredData } from "@/hooks/useFilteredData";
 import { useStoredResult, writeSearchLink, type FullSearchLink } from "@/hooks/useStoredResult";
 import { SearchForm, type AreaMode } from "@/components/SearchForm";
-import type { LonLat } from "@/lib/area";
+import { areaM2, formatKm2, type LonLat } from "@/lib/area";
+import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ProgressBar";
 import { ProgressMap } from "@/components/ProgressMap";
 import { ErrorAlert } from "@/components/ErrorAlert";
@@ -36,8 +37,8 @@ export default function App() {
   const { progress, map, startPolling, reset } = useProgress();
 
   // Form state lifted here so it survives layout changes
+  // The address picked from the list (or given by a link): never free text.
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("1");
   const [range, setRange] = useState("250");
   // The radius stays remembered while an area is drawn, so switching back
   // finds it as it was left — and the other way round.
@@ -51,6 +52,9 @@ export default function App() {
   // as soon as the user touches it. One click on the area toggle would
   // otherwise turn the CSV link into a download of a different search.
   const [searched, setSearched] = useState<FullSearchLink | null>(null);
+  // Above results the form folds into a line saying what was searched, and
+  // opens again on request.
+  const [formOpen, setFormOpen] = useState(false);
 
   // Address exclusion state
   const [excludedAddrs, setExcludedAddrs] = useState<Set<number>>(new Set());
@@ -87,6 +91,9 @@ export default function App() {
       setExcludedAddrs(new Set());
       setStoredAt(null);
       setSearched(link);
+      // The progress map takes over from here, and two maps on one page is
+      // one too many on a phone.
+      setFormOpen(false);
       reset();
       // The address goes into the URL now, so a reload mid-lookup searches
       // again; the stored id joins it once there is one.
@@ -94,7 +101,6 @@ export default function App() {
       search(
         link.query,
         Number(link.range),
-        Number(link.filter),
         (session) => {
           startPolling(
             session,
@@ -115,18 +121,17 @@ export default function App() {
     if (!query.trim()) return;
     if (mode === "area") {
       if (!area) return;
-      runSearch({ query, range, filter, area });
+      runSearch({ query, range, area });
     } else {
-      runSearch({ query, range, filter });
+      runSearch({ query, range });
     }
-  }, [query, range, filter, mode, area, runSearch]);
+  }, [query, range, mode, area, runSearch]);
 
   const linkPending = useStoredResult(
     (stored) => {
       const full = {
         query: stored.query,
         range: String(stored.ranges[0] ?? range),
-        filter: String(stored.filter),
         area: stored.area?.length ? stored.area : undefined,
       };
       setQuery(full.query);
@@ -135,7 +140,6 @@ export default function App() {
         setMode("area");
         setArea(full.area);
       }
-      setFilter(full.filter);
       setHasSearched(true);
       setStoredAt(stored.created_at);
       setSearched(full);
@@ -145,12 +149,10 @@ export default function App() {
       const full = {
         query: link.query,
         range: link.range ?? range,
-        filter: link.filter ?? filter,
         area: link.area,
       };
       setQuery(full.query);
       setRange(full.range);
-      setFilter(full.filter);
       if (full.area) {
         setMode("area");
         setArea(full.area);
@@ -161,12 +163,10 @@ export default function App() {
 
   const searchFormProps = {
     query,
-    filter,
     range,
     mode,
     area,
     onQueryChange: setQuery,
-    onFilterChange: setFilter,
     onRangeChange: setRange,
     onModeChange: setMode,
     onAreaChange: setArea,
@@ -177,8 +177,10 @@ export default function App() {
   // Before first search ever: centered landing page
   if (!hasSearched) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center px-4">
-        <div className="w-full max-w-md space-y-6 -mt-10 sm:-mt-20">
+      // Near the top on a phone, where a centred box would sit under the
+      // keyboard together with the address list that opens below it.
+      <div className="min-h-screen bg-background flex items-start sm:items-center justify-center px-4">
+        <div className="w-full max-w-lg space-y-6 py-10">
           <div className="text-center space-y-2">
             <h1 className="text-3xl font-bold tracking-tight">Hjem</h1>
             <p className="text-muted-foreground">
@@ -186,8 +188,8 @@ export default function App() {
               og vurderinger fra Dingeo.
             </p>
             <p className="text-sm text-muted-foreground">
-              Indtast en adresse for at se salgspriser, kvadratmeterpriser
-              og estimeret værdi for boligen og lokalområdet.
+              Find boligen, vælg området omkring den, og se salgspriser,
+              kvadratmeterpriser og estimeret værdi.
             </p>
           </div>
           <SearchForm {...searchFormProps} />
@@ -204,14 +206,40 @@ export default function App() {
   return (
     <div className="min-h-screen bg-background">
       <div className="mx-auto max-w-7xl px-4 py-4 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start gap-4">
-          <div className="shrink-0">
-            <h1 className="text-lg font-bold tracking-tight">Hjem</h1>
-          </div>
-          <div className="flex-1">
-            <SearchForm {...searchFormProps} />
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+          <h1 className="shrink-0 text-lg font-bold tracking-tight">Hjem</h1>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <p className="min-w-0 flex-1 truncate text-sm">
+              {searched && (
+                <>
+                  <span className="font-medium">{searched.query}</span>
+                  <span className="text-muted-foreground">
+                    {" · "}
+                    {searched.area
+                      ? `Tegnet område ${formatKm2(areaM2(searched.area))}`
+                      : `Radius ${searched.range} m`}
+                  </span>
+                </>
+              )}
+            </p>
+            {formOpen ? (
+              <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setFormOpen(false)}>
+                Luk
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => setFormOpen(true)}>
+                <Pencil />
+                Ændr søgning
+              </Button>
+            )}
           </div>
         </div>
+
+        {formOpen && (
+          <div className="max-w-2xl rounded-lg border p-4">
+            <SearchForm {...searchFormProps} />
+          </div>
+        )}
 
         {isLoading && (
           // The map sits above the bar rather than behind it: its attribution

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { locateAddress, postBoligaIngest, startLookup } from "./api";
+import { locateAddress, postBoligaIngest, startLookup, suggestAddresses } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -16,7 +16,7 @@ function stubFetch(response: unknown) {
 it("carries the ingest token from the lookup to the upload", async () => {
   const fetch = stubFetch({ lookup_id: "abc123", ingest_token: "s3cret" });
 
-  const session = await startLookup("Vestergade 1", 500, 0, null);
+  const session = await startLookup("Vestergade 1", 500, null);
   expect(session).toEqual({ lookupId: "abc123", ingestToken: "s3cret" });
 
   await postBoligaIngest(session, { fetched: [], failed: [] });
@@ -27,13 +27,14 @@ it("carries the ingest token from the lookup to the upload", async () => {
   expect(body).toMatchObject({ lookup_id: "abc123", ingest_token: "s3cret" });
 });
 
+// The outlier rule is the estimate's own, so every search carries the same.
 it("sends a radius search as one range and no area", async () => {
   const fetch = stubFetch({ lookup_id: "abc123", ingest_token: "s3cret" });
 
-  await startLookup("Vestergade 1", 500, 2, "prev");
+  await startLookup("Vestergade 1", 500, "prev");
 
   const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1].body);
-  expect(body).toEqual({ q: "Vestergade 1", ranges: [500], filter_below_std: 2, previous_lookup_id: "prev" });
+  expect(body).toEqual({ q: "Vestergade 1", ranges: [500], filter_below_std: 1, previous_lookup_id: "prev" });
 });
 
 // The server takes ranges or area, never both, so a drawn search must not
@@ -46,7 +47,7 @@ it("sends a drawn search as its area instead of a range", async () => {
     [12.553, 55.675],
   ];
 
-  await startLookup("Vestergade 1", 500, 2, null, area);
+  await startLookup("Vestergade 1", 500, null, area);
 
   const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1].body);
   expect(body.area).toEqual(area);
@@ -71,4 +72,14 @@ it("locates an address, or explains in the server's words why not", async () => 
     })
   );
   await expect(locateAddress("Vestergade")).rejects.toThrow("Adressen er ikke entydig, angiv den mere præcist");
+});
+
+it("lists the addresses matching what has been typed", async () => {
+  const rows = [{ titel: "Flensborggade 40, 4. tv, 1669 København V", kind: "adresse" }];
+  const fetch = stubFetch(rows);
+  await expect(suggestAddresses("Flensborggade 40")).resolves.toEqual(rows);
+  expect(fetch.mock.calls[0][0]).toBe("/api/suggest?q=Flensborggade%2040");
+
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 502, json: async () => ({ error: "x" }) }));
+  await expect(suggestAddresses("Flensborggade")).rejects.toThrow("Adresserne kunne ikke hentes. Prøv igen.");
 });

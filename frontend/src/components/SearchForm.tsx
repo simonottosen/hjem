@@ -1,36 +1,23 @@
-import { useState, type FormEvent } from "react";
-import { Search, Info, Map as MapIcon } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { CircleDot, MapPin, PenLine, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { areaM2, formatKm2, type LonLat } from "@/lib/area";
+import { RANGES } from "@/hooks/useStoredResult";
+import { AddressCombobox } from "./AddressCombobox";
 import { AreaPicker } from "./AreaPicker";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 // How the area around the address is chosen: a circle of the radius picked
 // below, or a shape drawn on a map.
 export type AreaMode = "radius" | "area";
 
 interface SearchFormProps {
+  // The address picked from the list, or "" before one is.
   query: string;
-  filter: string;
   range: string;
   mode: AreaMode;
   area: LonLat[] | null;
   onQueryChange: (value: string) => void;
-  onFilterChange: (value: string) => void;
   onRangeChange: (value: string) => void;
   onModeChange: (value: AreaMode) => void;
   onAreaChange: (value: LonLat[] | null) => void;
@@ -38,152 +25,165 @@ interface SearchFormProps {
   isLoading: boolean;
 }
 
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="flex items-center gap-2 text-sm font-medium">
+        <span className="flex size-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
+          {n}
+        </span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+const MODES: { mode: AreaMode; title: string; text: string; icon: ReactNode }[] = [
+  {
+    mode: "radius",
+    title: "Radius",
+    text: "Sammenlign med salg inden for en afstand",
+    icon: <CircleDot className="size-4" />,
+  },
+  {
+    mode: "area",
+    title: "Tegn på kortet",
+    text: "Tegn præcis det område, du vil sammenligne med",
+    icon: <PenLine className="size-4" />,
+  },
+];
+
+// The search in three steps, each shown once the one before is done: pick the
+// address from the list, choose the area around it, search.
 export function SearchForm({
   query,
-  filter,
   range,
   mode,
   area,
   onQueryChange,
-  onFilterChange,
   onRangeChange,
   onModeChange,
   onAreaChange,
   onSearch,
   isLoading,
 }: SearchFormProps) {
-  // The address the map was opened for. Kept apart from the query so typing
-  // does not re-locate on every keystroke. Numbered so that asking again for
-  // the same address — after a failed lookup, say — opens a fresh map rather
-  // than being a state update React skips.
-  const [mapRequest, setMapRequest] = useState<{ query: string; n: number } | null>(null);
-  const canSearch = !!query.trim() && (mode === "radius" || area !== null);
+  // Picking another address reopens the list; the one already picked stays
+  // the search's until a new one is.
+  const [changing, setChanging] = useState(false);
+  const picked = !!query && !changing;
+  const canSearch = picked && (mode === "radius" || area !== null);
 
   // An area is drawn around one address. Searching it for another would
   // report that address's value from some other neighbourhood's sales, so a
   // different address means drawing again, on a map of the new one.
-  function handleQueryChange(value: string) {
-    if (value.trim() !== query.trim()) {
-      setMapRequest(null);
+  function handleSelect(address: string) {
+    setChanging(false);
+    if (address !== query) {
       if (area) onAreaChange(null);
+      onQueryChange(address);
     }
-    onQueryChange(value);
   }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!canSearch) return;
-    // The progress map takes over from here, and two maps on one page is one
-    // too many on a phone.
-    setMapRequest(null);
-    onSearch();
+    if (canSearch) onSearch();
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3">
-      <div className="flex gap-2">
-        <Input
-          value={query}
-          onChange={(e) => handleQueryChange(e.target.value)}
-          placeholder="Adresse..."
-          className="flex-1"
-          disabled={isLoading}
-        />
-        <Button type="submit" disabled={isLoading || !canSearch}>
-          <Search />
-          Søg
-        </Button>
-      </div>
-      <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
-        <div className="flex-1 space-y-1">
-          <label className="text-xs text-muted-foreground font-medium inline-flex items-center gap-1">
-            Filtrering
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="inline-flex items-center justify-center size-3.5 rounded-full bg-muted-foreground/20 text-muted-foreground cursor-help">
-                    <Info className="size-2.5" />
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-[250px] text-xs">
-                  Fjerner salg der afviger kraftigt fra gennemsnittet i området.
-                  Jo lavere sigma-værdi, jo flere afvigende salg filtreres fra.
-                  Vælg "Ingen" for at se alle salg.
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          </label>
-          <Select value={filter} onValueChange={onFilterChange}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="-1">Ingen</SelectItem>
-              <SelectItem value="3">{"x < 3\u03C3"}</SelectItem>
-              <SelectItem value="2">{"x < 2\u03C3"}</SelectItem>
-              <SelectItem value="1">{"x < \u03C3"}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex-1 space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs text-muted-foreground font-medium">
-              Område
-            </label>
-            <div className="inline-flex rounded-md bg-muted p-0.5 text-xs">
-              {(["radius", "area"] as const).map((m) => (
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <Step n={1} title="Find boligen">
+        {picked ? (
+          <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
+            <MapPin className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 text-sm font-medium">{query}</span>
+            <Button type="button" variant="ghost" size="sm" disabled={isLoading} onClick={() => setChanging(true)}>
+              Skift
+            </Button>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <div className="flex-1">
+              {/* Focused when the user asked to change the address, not on the
+                  landing page, where it would open a phone's keyboard over the
+                  introduction before it is read. */}
+              <AddressCombobox onSelect={handleSelect} disabled={isLoading} autoFocus={changing} />
+            </div>
+            {changing && (
+              <Button type="button" variant="ghost" onClick={() => setChanging(false)}>
+                Annuller
+              </Button>
+            )}
+          </div>
+        )}
+      </Step>
+
+      {picked && (
+        <Step n={2} title="Vælg område">
+          <div role="radiogroup" aria-label="Område" className="grid gap-2 sm:grid-cols-2">
+            {MODES.map((m) => (
+              <button
+                key={m.mode}
+                type="button"
+                role="radio"
+                aria-checked={mode === m.mode}
+                disabled={isLoading}
+                onClick={() => onModeChange(m.mode)}
+                className={cn(
+                  "flex flex-col items-start gap-1 rounded-md border p-3 text-left transition-colors disabled:opacity-50",
+                  mode === m.mode ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted/50"
+                )}
+              >
+                <span className="flex items-center gap-2 text-sm font-medium">
+                  {m.icon}
+                  {m.title}
+                </span>
+                <span className="text-xs text-muted-foreground">{m.text}</span>
+              </button>
+            ))}
+          </div>
+
+          {mode === "radius" ? (
+            <div role="radiogroup" aria-label="Søgeradius" className="grid grid-cols-4 gap-1 rounded-md bg-muted p-1">
+              {RANGES.map((r) => (
                 <button
-                  key={m}
+                  key={r}
                   type="button"
-                  aria-pressed={mode === m}
+                  role="radio"
+                  aria-checked={range === r}
                   disabled={isLoading}
-                  onClick={() => onModeChange(m)}
+                  onClick={() => onRangeChange(r)}
                   className={cn(
-                    "rounded px-2 py-0.5 transition-colors disabled:opacity-50",
-                    mode === m
-                      ? "bg-background text-foreground shadow-xs"
+                    "rounded px-2 py-1.5 text-sm transition-colors disabled:opacity-50",
+                    range === r
+                      ? "bg-background font-medium text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  {m === "radius" ? "Radius" : "Tegn område"}
+                  {r} m
                 </button>
               ))}
             </div>
-          </div>
-          {mode === "radius" ? (
-            <Select value={range} onValueChange={onRangeChange}>
-              <SelectTrigger className="w-full" aria-label="Søgeradius">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="250">{"< 250m"}</SelectItem>
-                <SelectItem value="500">{"< 500m"}</SelectItem>
-                <SelectItem value="750">{"< 750m"}</SelectItem>
-                <SelectItem value="1000">{"< 1000m"}</SelectItem>
-              </SelectContent>
-            </Select>
           ) : (
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isLoading || !query.trim()}
-                // Untrimmed, as the lookup sends it: the server caches the
-                // address under exactly this text, and the lookup finds it there.
-                onClick={() => setMapRequest((r) => ({ query, n: (r?.n ?? 0) + 1 }))}
-              >
-                <MapIcon />
-                Vis på kort
-              </Button>
-              <span className="min-w-0 truncate text-sm text-muted-foreground">
-                {area ? `Område: ${formatKm2(areaM2(area))}` : "Tegn et område på kortet"}
-              </span>
+            <div className="space-y-1">
+              {/* Keyed on the address, so a new one opens a fresh map on it.
+                  Untrimmed, as the lookup sends it: the server caches the
+                  address under exactly this text, and the lookup finds it
+                  there. */}
+              <AreaPicker key={query} query={query} area={area} onAreaChange={onAreaChange} />
+              <p className="text-sm text-muted-foreground">
+                {area ? `Område: ${formatKm2(areaM2(area))}` : "Tryk på Tegn, og tegn rundt om området"}
+              </p>
             </div>
           )}
-        </div>
-      </div>
-      {mode === "area" && mapRequest !== null && (
-        <AreaPicker key={mapRequest.n} query={mapRequest.query} area={area} onAreaChange={onAreaChange} />
+        </Step>
+      )}
+
+      {picked && (
+        <Button type="submit" className="w-full" disabled={isLoading || !canSearch}>
+          <Search />
+          Søg
+        </Button>
       )}
     </form>
   );

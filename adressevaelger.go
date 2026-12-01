@@ -332,6 +332,46 @@ func avSoegID(query string) (id, titel string, err error) {
 	return search.Fund[0].ID, search.Fund[0].Titel, nil
 }
 
+// avSuggestion is one row of the page's address list. Kind is the service's
+// own type: "husnummer" is a building, which the page opens to list its
+// units, and "adresse" is a unit (or a house that is its own unit), which is
+// what a lookup is run for.
+type avSuggestion struct {
+	Titel string `json:"titel"`
+	Kind  string `json:"kind"`
+}
+
+// avSuggest lists the addresses matching what the user has typed so far, for
+// the page to offer as they type. It is the same phonetic search a lookup
+// starts with, so whatever the page offers, the lookup will find. A miss is
+// retried with Danish letters restored, as avResolveID does, since a list that
+// stays empty for "Norrebrogade" would leave the user nothing to pick.
+// Adressevask is not tried: it answers with one address or none, never a
+// list, and only for input that is already a full address.
+func avSuggest(query string) ([]avSuggestion, error) {
+	for _, q := range append([]string{query}, avStreetVariants(query)...) {
+		var search avSearchResponse
+		if err := avGet("/adresser/soeg", url.Values{
+			"tekst":    {q},
+			"maksimum": {strconv.Itoa(avMaxResults)},
+		}, &search); err != nil {
+			return nil, err
+		}
+		if search.Status != "ok" {
+			return nil, fmt.Errorf("Adressevælger search failed: %s %s", search.Status, search.Beskrivelse)
+		}
+		if len(search.Fund) == 0 {
+			continue
+		}
+		out := make([]avSuggestion, len(search.Fund))
+		for i, f := range search.Fund {
+			out[i] = avSuggestion{Titel: f.Titel, Kind: f.Type}
+		}
+		return out, nil
+	}
+	return []avSuggestion{}, nil
+}
+
 // avTranslitRules maps ASCII stand-ins to the Danish letters they represent.
 // Digraphs come first so "oe" is preferred over bare "o" at the same position.
 //

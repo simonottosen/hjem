@@ -19,6 +19,13 @@ export interface LookupSession {
   ingestToken: string;
 }
 
+// Sales further than this many standard deviations from the area's average
+// are left out of the estimates. It is part of how the estimate is made, not
+// a choice put to the user: an outlier is most often a family transfer or a
+// mis-registered price, and few users could say which setting suits them.
+// One σ is what the page used by default when it still offered the choice.
+export const OUTLIER_FILTER_SIGMA = 1;
+
 // Start a lookup job on the server (returns immediately) and return its id.
 // previousLookupId, when we have one, tells the server to cancel our own
 // earlier lookup — and only ours. A drawn area replaces the radius rather than
@@ -26,7 +33,6 @@ export interface LookupSession {
 export async function startLookup(
   query: string,
   range: number,
-  filter: number,
   previousLookupId: string | null,
   area?: LonLat[]
 ): Promise<LookupSession> {
@@ -36,7 +42,7 @@ export async function startLookup(
     body: JSON.stringify({
       q: query,
       ...(area ? { area } : { ranges: [range] }),
-      filter_below_std: filter,
+      filter_below_std: OUTLIER_FILTER_SIGMA,
       previous_lookup_id: previousLookupId ?? "",
     }),
   });
@@ -75,6 +81,29 @@ export async function locateAddress(query: string): Promise<LocatedAddress> {
     const msg: string = data.error || `Server error ${resp.status}`;
     // The server's errors are written to follow a colon, lowercase.
     throw new Error(msg.charAt(0).toUpperCase() + msg.slice(1));
+  }
+  return data;
+}
+
+// One row of the address list. A "husnummer" is a building, which opens to
+// list its units; an "adresse" is a unit, or a house that is its own, and is
+// what a search is run for.
+export interface AddressSuggestion {
+  titel: string;
+  kind: "adresse" | "husnummer";
+}
+
+// The addresses matching what has been typed so far. Throws in Danish, as
+// locateAddress does; an abort is the caller's own doing and surfaces as the
+// browser's AbortError, for the caller to recognise and ignore.
+export async function suggestAddresses(query: string, signal?: AbortSignal): Promise<AddressSuggestion[]> {
+  const resp = await fetch(`/api/suggest?q=${encodeURIComponent(query)}`, { signal }).catch((err) => {
+    if (signal?.aborted) throw err;
+    throw new Error("Kunne ikke kontakte serveren. Prøv igen.");
+  });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !Array.isArray(data)) {
+    throw new Error("Adresserne kunne ikke hentes. Prøv igen.");
   }
   return data;
 }

@@ -1,6 +1,6 @@
 # Hjem
 
-A Danish property valuation tool. Enter any Danish address and a search radius, and Hjem aggregates recent sales from [Boliga.dk](https://www.boliga.dk), canonical address data from [Datafordeleren](https://datafordeler.dk) and [Adressevælgeren](https://adressevaelger.dk), and public valuations from [Dingeo](https://www.dingeo.dk) to produce three independent price estimates.
+A Danish property valuation tool. Pick any Danish address from a live list, then a search radius or an area drawn on the map, and Hjem aggregates recent sales from [Boliga.dk](https://www.boliga.dk), canonical address data from [Datafordeleren](https://datafordeler.dk) and [Adressevælgeren](https://adressevaelger.dk), and public valuations from [Dingeo](https://www.dingeo.dk) to produce three independent price estimates.
 
 Built for home buyers who want a data-driven baseline before negotiating — without relying solely on an estate agent's appraisal.
 
@@ -14,7 +14,7 @@ Built for home buyers who want a data-driven baseline before negotiating — wit
 - **Interactive charts** — sale prices and DKK/m² over time, switchable between views
 - **Sortable sales table** — every sale in the radius with DKK/m², deviation from the mean, and hover details
 - **Address exclusion** — remove individual addresses from the table to recalculate estimates
-- **IQR outlier filtering** — robust interquartile-range filtering with configurable sensitivity
+- **IQR outlier filtering** — robust interquartile-range filtering. The page applies it at a fixed sensitivity (`filter_below_std: 1`); the API still takes other values
 - **Whole-building sale removal** — automatically discards bulk portfolio transactions where the same total price appears across three or more apartments at the same address on the same date
 - **Year-over-year change** — shown for the most recent sale, estimated value, and DKK/m²
 - **Partial results with warnings** — if some streets fail to fetch, available data is returned alongside a warning rather than aborting
@@ -260,6 +260,14 @@ Resolves an address to a point, so the page can centre its map before the user d
 ```
 
 `400` for a blank query, `404` when nothing matches, `409` when the match is not unique.
+
+### `GET /api/suggest?q=<text>`
+
+The addresses matching partly typed text, for the page's address list. A `husnummer` is a building (the page searches its title again to list its units); an `adresse` is a unit, or a house that is its own, and is what a lookup is run for. Text typed without Danish letters is retried with them restored when it matches nothing. Under 3 characters returns `[]`. Not cached and not counted against the per-client lookup limit; `502` when Adressevælgeren fails.
+
+```json
+[{ "titel": "Flensborggade 40, 4. tv, 1669 København V", "kind": "adresse" }]
+```
 
 ### `GET /api/result?id=<result_id>`
 
