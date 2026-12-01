@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { StoredLookup } from "@/lib/types";
 import { fetchStoredResult } from "@/lib/api";
 import { checkArea, decodePolyline, encodePolyline, type LonLat } from "@/lib/area";
@@ -64,27 +64,60 @@ export function writeSearchLink(link: FullSearchLink, resultId?: string) {
   window.history.replaceState(null, "", `?${params}`);
 }
 
+// Why a linked result could not be shown: the server could not be reached or
+// answered with an error ("failed"), or it no longer keeps the result and the
+// link names no address to search instead ("expired").
+export type LinkProblem = "failed" | "expired";
+
 // Acts on the link the page was opened with, once. A stored result is handed
-// to onStored; failing that — no id, or one the server no longer has — the
-// address in the link is handed to onLink to search afresh, since whoever sent
-// the link wanted that area looked at either way.
+// to onStored. One the server no longer has falls back to the address in the
+// link, handed to onLink to search afresh, since whoever sent the link wanted
+// that area looked at either way. Anything else goes to onUnavailable, with
+// the link's address when it has one:
 //
-// Returns true while a stored result is being fetched, so the page can hold
-// off a search of the user's own that the arriving result would overwrite.
+//   - A failed fetch is not taken as an expired result. The result may well
+//     still be there, and searching afresh costs minutes and one of the
+//     client's few lookups, to show something other than what was sent
+//     without saying so. retry asks again.
+//   - An expired result with no address in the link has nothing to fall back
+//     on, and without a word the page would look as if no link had been
+//     opened at all.
+//
+// pending is true while a stored result is being fetched, so the page can
+// hold off a search of the user's own that the arriving result would
+// overwrite.
 export function useStoredResult(
   onStored: (stored: StoredLookup) => void,
-  onLink: (link: SearchLink) => void
-): boolean {
+  onLink: (link: SearchLink) => void,
+  onUnavailable: (problem: LinkProblem, link: SearchLink | null) => void
+): { pending: boolean; retry: () => void } {
   const [pending, setPending] = useState(
     () => readSearchLink(window.location.search).lookupId !== null
   );
 
   // The handlers close over App state, so the latest ones are read at the
   // moment of calling rather than those from the first render.
-  const handlers = useRef({ onStored, onLink });
+  const handlers = useRef({ onStored, onLink, onUnavailable });
   useEffect(() => {
-    handlers.current = { onStored, onLink };
+    handlers.current = { onStored, onLink, onUnavailable };
   });
+
+  const load = useCallback((lookupId: string, link: SearchLink | null) => {
+    setPending(true);
+    fetchStoredResult(lookupId).then(
+      (stored) => {
+        setPending(false);
+        if (stored) handlers.current.onStored(stored);
+        else if (link) handlers.current.onLink(link);
+        else handlers.current.onUnavailable("expired", null);
+      },
+      (err) => {
+        console.warn("[hjem] Stored result fetch failed:", err);
+        setPending(false);
+        handlers.current.onUnavailable("failed", link);
+      }
+    );
+  }, []);
 
   // A ref rather than effect cleanup: StrictMode runs this effect twice, and
   // without the guard a bare-address link would start two lookups. Cleanup
@@ -100,18 +133,13 @@ export function useStoredResult(
       if (link) handlers.current.onLink(link);
       return;
     }
+    load(lookupId, link);
+  }, [load]);
 
-    fetchStoredResult(lookupId)
-      .catch((err) => {
-        console.warn("[hjem] Stored result fetch failed:", err);
-        return null;
-      })
-      .then((stored) => {
-        setPending(false);
-        if (stored) handlers.current.onStored(stored);
-        else if (link) handlers.current.onLink(link);
-      });
-  }, []);
+  const retry = useCallback(() => {
+    const { lookupId, link } = readSearchLink(window.location.search);
+    if (lookupId) load(lookupId, link);
+  }, [load]);
 
-  return pending;
+  return { pending, retry };
 }

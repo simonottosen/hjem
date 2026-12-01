@@ -8,6 +8,7 @@ import { encodePolyline } from "@/lib/area";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   window.history.replaceState(null, "", "/");
 });
 
@@ -45,11 +46,11 @@ it("hands over a stored result instead of searching again", async () => {
   const onStored = vi.fn();
   const onLink = vi.fn();
 
-  const { result } = renderHook(() => useStoredResult(onStored, onLink));
-  expect(result.current).toBe(true);
+  const { result } = renderHook(() => useStoredResult(onStored, onLink, vi.fn()));
+  expect(result.current.pending).toBe(true);
 
   await waitFor(() => expect(onStored).toHaveBeenCalledWith(stored));
-  expect(result.current).toBe(false);
+  expect(result.current.pending).toBe(false);
   expect(onLink).not.toHaveBeenCalled();
   expect(fetch).toHaveBeenCalledWith("/api/result?id=abc");
 });
@@ -62,13 +63,65 @@ it("searches the linked address when the stored result is gone", async () => {
   const onStored = vi.fn();
   const onLink = vi.fn();
 
-  const { result } = renderHook(() => useStoredResult(onStored, onLink));
+  const { result } = renderHook(() => useStoredResult(onStored, onLink, vi.fn()));
 
   await waitFor(() =>
     expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: "500" })
   );
-  expect(result.current).toBe(false);
+  expect(result.current.pending).toBe(false);
   expect(onStored).not.toHaveBeenCalled();
+});
+
+// A failed fetch is not an expired result: the result may still be there,
+// and a search in its place costs minutes and one of the client's lookups to
+// show something other than what was sent. The page is told, and can ask again.
+it("reports a failed fetch instead of searching, and can try again", async () => {
+  openAt("?lookup=abc&q=Flensborggade+40&r=500");
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const onStored = vi.fn();
+  const onLink = vi.fn();
+  const onUnavailable = vi.fn();
+
+  const { result } = renderHook(() => useStoredResult(onStored, onLink, onUnavailable));
+
+  await waitFor(() =>
+    expect(onUnavailable).toHaveBeenCalledWith("failed", { query: "Flensborggade 40", range: "500" })
+  );
+  expect(result.current.pending).toBe(false);
+  expect(onLink).not.toHaveBeenCalled();
+
+  const fetch = stubFetch(200, stored);
+  result.current.retry();
+  await waitFor(() => expect(onStored).toHaveBeenCalledWith(stored));
+  expect(fetch).toHaveBeenCalledWith("/api/result?id=abc");
+  expect(onLink).not.toHaveBeenCalled();
+});
+
+// A server error is a failure too, not a missing result.
+it("reports a server error as a failed fetch", async () => {
+  openAt("?lookup=abc&q=Flensborggade+40");
+  stubFetch(500, {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const onLink = vi.fn();
+  const onUnavailable = vi.fn();
+
+  renderHook(() => useStoredResult(vi.fn(), onLink, onUnavailable));
+
+  await waitFor(() => expect(onUnavailable).toHaveBeenCalledWith("failed", expect.anything()));
+  expect(onLink).not.toHaveBeenCalled();
+});
+
+// With no address to fall back on, an expired result has to be said out loud,
+// or the page looks as if no link had been opened.
+it("reports an expired result when the link has no address", async () => {
+  openAt("?lookup=abc");
+  stubFetch(404, { error: "ukendt eller udløbet resultat" });
+  const onUnavailable = vi.fn();
+
+  renderHook(() => useStoredResult(vi.fn(), vi.fn(), onUnavailable));
+
+  await waitFor(() => expect(onUnavailable).toHaveBeenCalledWith("expired", null));
 });
 
 it("searches a bare address link straight away, on the form's defaults", () => {
@@ -76,9 +129,9 @@ it("searches a bare address link straight away, on the form's defaults", () => {
   const fetch = stubFetch(200, {});
   const onLink = vi.fn();
 
-  const { result } = renderHook(() => useStoredResult(vi.fn(), onLink));
+  const { result } = renderHook(() => useStoredResult(vi.fn(), onLink, vi.fn()));
 
-  expect(result.current).toBe(false);
+  expect(result.current.pending).toBe(false);
   expect(onLink).toHaveBeenCalledTimes(1);
   expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: undefined });
   expect(fetch).not.toHaveBeenCalled();
@@ -89,9 +142,9 @@ it("does nothing on a page opened without a link", () => {
   const onStored = vi.fn();
   const onLink = vi.fn();
 
-  const { result } = renderHook(() => useStoredResult(onStored, onLink));
+  const { result } = renderHook(() => useStoredResult(onStored, onLink, vi.fn()));
 
-  expect(result.current).toBe(false);
+  expect(result.current.pending).toBe(false);
   expect(onStored).not.toHaveBeenCalled();
   expect(onLink).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
@@ -104,7 +157,7 @@ it("ignores a radius the form does not offer, and any filter", () => {
   stubFetch(200, {});
   const onLink = vi.fn();
 
-  renderHook(() => useStoredResult(vi.fn(), onLink));
+  renderHook(() => useStoredResult(vi.fn(), onLink, vi.fn()));
 
   expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: undefined });
 });
@@ -134,7 +187,7 @@ it("searches a linked drawn area", () => {
   stubFetch(200, {});
   const onLink = vi.fn();
 
-  renderHook(() => useStoredResult(vi.fn(), onLink));
+  renderHook(() => useStoredResult(vi.fn(), onLink, vi.fn()));
 
   expect(onLink).toHaveBeenCalledWith({ query: "Flensborggade 40", range: undefined, area: AREA });
 });
