@@ -296,6 +296,54 @@ func TestStoredNeighbourSharingAddressStringIsLeftAlone(t *testing.T) {
 	}
 }
 
+// A Boliga fetch takes long enough for other lookups to write the same address
+// meanwhile: DAR re-issues its id, BBR types it. Storing the fetch's results
+// has to keep what they wrote and set only what the fetch itself found.
+func TestStreetFetchKeepsWhatOthersWroteMeanwhile(t *testing.T) {
+	a1 := onStreet("Gade", "1", time.Time{})
+	bc := seedCacher(t, []*Address{a1})
+	addrs := reload(t, bc, a1)
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	fetch := func([]BoligaPropertyRequest, *Progress, *HealthStats) ([]BoligaSaleItem, []BoligaStreetFailure, error) {
+		close(entered)
+		<-release
+		return []BoligaSaleItem{soldAt(a1, 1_000_000)}, nil, nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := bc.FetchSales(addrs, NewProgress(), NewHealthStats(), fetch)
+		done <- err
+	}()
+
+	<-entered
+	checked := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	if err := bc.db.Model(&Address{}).Where("id = ?", a1.ID).Updates(map[string]any{
+		"dawa_uuid":         "uuid-reissued",
+		"bbr_property_kind": PropertyHouse,
+		"bbr_checked_at":    checked,
+	}).Error; err != nil {
+		t.Fatalf("write meanwhile: %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("FetchSales: %v", err)
+	}
+
+	got := reload(t, bc, a1)[0]
+	if got.DawaUUID != "uuid-reissued" {
+		t.Errorf("DAR id %q, want the re-issued one kept", got.DawaUUID)
+	}
+	if got.BBRPropertyKind != PropertyHouse || !got.BBRCheckedAt.Equal(checked) {
+		t.Errorf("BBR type %v checked %v, want the one stored meanwhile", got.BBRPropertyKind, got.BBRCheckedAt)
+	}
+	// And the fetch's own findings are stored.
+	if got.BoligaCollectedAt.IsZero() || got.BoligaBuildingSize != 84 || got.BoligaRooms != 3 ||
+		got.BoligaBuiltYear != 1932 || got.BoligaPropertyKind != PropertyApartment {
+		t.Errorf("Boliga fields not stored: %+v", got)
+	}
+}
+
 // Two lookups fetch the same street at once. The one that started first gets
 // its answer last, and by then the street holds the later fetch's sales and
 // stamp. Writing the older answer over them would put the stamp back in time
