@@ -181,16 +181,23 @@ export function cancelLookup(lookupId: string): void {
 
 // Ask the server which addresses a written sentence ("Fjern alle lejligheder i
 // stuen") removes from a stored result. Throws with the server's own Danish
-// message, which says whether to wait, rephrase or give up.
-export async function interpretFilter(resultId: string, text: string): Promise<InterpretReply> {
+// message, which says whether to wait, rephrase or give up. An aborted
+// request rejects with the AbortError itself, for the caller to ignore.
+export async function interpretFilter(
+  resultId: string,
+  text: string,
+  signal?: AbortSignal,
+): Promise<InterpretReply> {
   let resp: Response;
   try {
     resp = await fetch("/api/interpret", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ result_id: resultId, text }),
+      signal,
     });
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) throw err;
     throw new Error("Kunne ikke kontakte serveren. Prøv igen.");
   }
   const data = await resp.json().catch(() => null);

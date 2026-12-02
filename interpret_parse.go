@@ -788,17 +788,88 @@ func (flt textFilter) matches(a filterAddr) bool {
 	if len(flt.zips) > 0 && !slices.Contains(flt.zips, a.zip) {
 		return false
 	}
-	byField := map[string][]textCond{}
-	for _, c := range flt.conds {
-		byField[c.field] = append(byField[c.field], c)
-	}
-	for f, cs := range byField {
+	fields, byField := condsByField(flt.conds)
+	for _, f := range fields {
 		v, ok := a.value(f)
-		if !slices.ContainsFunc(cs, func(c textCond) bool { return testCond(v, ok, c) }) {
+		if !fieldMatches(v, ok, byField[f]) {
 			return false
 		}
 	}
 	return true
+}
+
+// condsByField groups conditions by field, fields in the order they first
+// appear, so the summary reads them in the sentence's order.
+func condsByField(conds []textCond) ([]string, map[string][]textCond) {
+	var fields []string
+	byField := map[string][]textCond{}
+	for _, c := range conds {
+		if _, seen := byField[c.field]; !seen {
+			fields = append(fields, c.field)
+		}
+		byField[c.field] = append(byField[c.field], c)
+	}
+	return fields, byField
+}
+
+// boundsMeet reports whether bounds on one field leave any value that meets
+// them all. "Over 50 og under 100 kvm" does, and means the range between;
+// "under 50 eller over 150 kvm" does not, and can only mean either end — read
+// as both, it would match nothing.
+func boundsMeet(bounds []textCond) bool {
+	lo, hi := math.Inf(-1), math.Inf(1)
+	loIncl, hiIncl := true, true
+	raise := func(v float64, incl bool) {
+		if v > lo || v == lo && !incl {
+			lo, loIncl = v, incl
+		}
+	}
+	limit := func(v float64, incl bool) {
+		if v < hi || v == hi && !incl {
+			hi, hiIncl = v, incl
+		}
+	}
+	for _, c := range bounds {
+		switch c.op {
+		case "over":
+			raise(c.vals[0], false)
+		case "mindst":
+			raise(c.vals[0], true)
+		case "under":
+			limit(c.vals[0], false)
+		case "hoejst":
+			limit(c.vals[0], true)
+		case "mellem":
+			raise(c.vals[0], true)
+			limit(c.vals[1], true)
+		}
+	}
+	return lo < hi || lo == hi && loIncl && hiIncl
+}
+
+// fieldMatches applies one field's conditions. Exact values are alternatives
+// ("kælder og stuen", "1. og 2. sal"); bounds must all hold when together
+// they leave a range, and are alternatives when they cannot (boundsMeet).
+func fieldMatches(v float64, ok bool, cs []textCond) bool {
+	test := func(c textCond) bool { return testCond(v, ok, c) }
+	var bounds []textCond
+	for _, c := range cs {
+		if c.op == "praecis" {
+			if test(c) {
+				return true
+			}
+			continue
+		}
+		bounds = append(bounds, c)
+	}
+	switch {
+	case len(bounds) == 0:
+		return false
+	case boundsMeet(bounds):
+		return !slices.ContainsFunc(bounds, func(c textCond) bool { return !test(c) })
+	default:
+		return slices.ContainsFunc(bounds, test)
+	}
 }
 
 // similarTo is "som min": the same type, size within 20 % and rooms within
@@ -998,6 +1069,30 @@ func describeCond(c textCond) string {
 	return label + " " + words[0] + " " + val(0)
 }
 
+// describeField says how one field's conditions combine, as fieldMatches
+// applies them: "areal over 50 m² og areal under 100 m²" for a range,
+// "… eller …" for alternatives.
+func describeField(cs []textCond) string {
+	var alts, bounds []string
+	var bc []textCond
+	for _, c := range cs {
+		if c.op == "praecis" {
+			alts = append(alts, describeCond(c))
+		} else {
+			bounds = append(bounds, describeCond(c))
+			bc = append(bc, c)
+		}
+	}
+	if len(bounds) > 0 {
+		join := " og "
+		if !boundsMeet(bc) {
+			join = " eller "
+		}
+		alts = append(alts, strings.Join(bounds, join))
+	}
+	return strings.Join(alts, " eller ")
+}
+
 // How "the top or bottom quarter" of a field reads, around the subject.
 var textVaguePhrase = map[string][2]string{
 	"areal":     {"de største %s", "de mindste %s"},
@@ -1056,8 +1151,9 @@ func describeFilter(flt textFilter) string {
 	if len(flt.zips) > 0 {
 		parts = append(parts, "i "+strings.Join(flt.zips, " eller "))
 	}
-	for _, c := range flt.conds {
-		parts = append(parts, describeCond(c))
+	fields, byField := condsByField(flt.conds)
+	for _, f := range fields {
+		parts = append(parts, describeField(byField[f]))
 	}
 	if flt.topFloor {
 		parts = append(parts, "øverste etage")

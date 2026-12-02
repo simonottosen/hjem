@@ -49,6 +49,13 @@ func TestInterpretTextRemovesWhatTheSentenceSays(t *testing.T) {
 		{"Fjern kælderen", map[string]float64{"asks_filter": .9, "has_etage": .8}, []int{1}},
 		{"Fjern alt under 70 kvm", map[string]float64{"asks_filter": .95, "has_areal": .9}, []int{1, 2, 10}},
 		{"Fjern alt mellem 2 og 4 mio", map[string]float64{"asks_filter": .9, "has_pris": .9}, []int{2, 4, 5, 10}},
+		// Two bounds on one field that leave a range mean the range, not
+		// either bound; two that cannot both hold mean either end.
+		{"Fjern boliger over 50 kvm og under 100 kvm", map[string]float64{"asks_filter": .9, "has_areal": .9},
+			[]int{2, 3, 4, 5, 10}},
+		{"Fjern alt under 50 kvm eller over 150 kvm", map[string]float64{"asks_filter": .9, "has_areal": .9},
+			[]int{1, 7}},
+		{"Fjern 1. og 4. sal", map[string]float64{"asks_filter": .9, "has_etage": .9}, []int{3, 5}},
 		{"Behold kun villaer og rækkehuse",
 			map[string]float64{"asks_filter": .9, "kind_house": .9, "kind_sharedhouse": .85}, []int{1, 2, 3, 4, 5, 6, 10}},
 		{"Fjern Saxogade 8 og 15",
@@ -141,6 +148,10 @@ func TestDescribeFilterReadsBackInDanish(t *testing.T) {
 		{"Behold kun salg efter 2015", map[string]float64{"asks_filter": .9, "has_salgsaar": .9},
 			"behold kun boliger, solgt efter 2015"},
 		{"Fjern Saxogade 8", map[string]float64{"asks_filter": .9, "street_0": .9}, "fjern boliger, på Saxogade 8"},
+		{"Fjern boliger over 50 kvm og under 100 kvm", map[string]float64{"asks_filter": .9, "has_areal": .9},
+			"fjern boliger, areal over 50 m² og areal under 100 m²"},
+		{"Fjern alt under 50 kvm eller over 150 kvm", map[string]float64{"asks_filter": .9, "has_areal": .9},
+			"fjern boliger, areal under 50 m² eller areal over 150 m²"},
 		{"Fjern de dyreste villaer", map[string]float64{"asks_filter": .9, "kind_house": .9},
 			"fjern de dyreste villaer (en fjerdedel)"},
 	}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUp, LoaderCircle, Sparkles } from "lucide-react";
 import { interpretFilter } from "@/lib/api";
 
@@ -29,6 +29,12 @@ export function SentenceFilter({ resultId, excludedCount, onExclude, onClear }: 
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  // The request in flight. The box is keyed by result and goes away when a
+  // new search starts, so an answer arriving after that belongs to a result
+  // no longer shown: its indices would exclude unrelated addresses from the
+  // new one. Aborted on unmount, and checked again after the await.
+  const inFlight = useRef<AbortController | null>(null);
+  useEffect(() => () => inFlight.current?.abort(), []);
 
   // Grow the box to fit what is written, like a message field on a phone.
   // Measured from "auto" each time so it also shrinks when text is deleted.
@@ -55,14 +61,18 @@ export function SentenceFilter({ resultId, excludedCount, onExclude, onClear }: 
     if (sentence.length < 3 || busy) return;
     setBusy(true);
     setStatus(null);
+    const ctrl = new AbortController();
+    inFlight.current = ctrl;
     try {
-      const reply = await interpretFilter(resultId, sentence);
+      const reply = await interpretFilter(resultId, sentence, ctrl.signal);
+      if (ctrl.signal.aborted) return;
       onExclude(reply.exclude);
       setStatus({ ok: true, text: `Forstået som: ${reply.understood}. ${removedText(reply.exclude.length)}` });
     } catch (err) {
+      if (ctrl.signal.aborted) return;
       setStatus({ ok: false, text: err instanceof Error ? err.message : "Noget gik galt. Prøv igen." });
     } finally {
-      setBusy(false);
+      if (!ctrl.signal.aborted) setBusy(false);
     }
   }
 

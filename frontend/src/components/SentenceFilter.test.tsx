@@ -27,7 +27,7 @@ it("removes what the sentence names and says how it was read", async () => {
   expect((await screen.findByRole("status")).textContent).toBe(
     "Forstået som: fjern lejligheder, stuen. 2 boliger fjernet.",
   );
-  expect(interpret).toHaveBeenCalledWith("abc", "Fjern alle lejligheder i stuen");
+  expect(interpret).toHaveBeenCalledWith("abc", "Fjern alle lejligheder i stuen", expect.any(AbortSignal));
   expect(onExclude).toHaveBeenCalledWith([2, 4]);
 });
 
@@ -72,5 +72,30 @@ it("sends on Enter and breaks the line on Shift+Enter", async () => {
 
   fireEvent.keyDown(box(), { key: "Enter" });
   expect(await screen.findByRole("status")).toBeTruthy();
-  expect(interpret).toHaveBeenCalledWith("abc", "Fjern stuen");
+  expect(interpret).toHaveBeenCalledWith("abc", "Fjern stuen", expect.any(AbortSignal));
+});
+
+it("drops an answer that arrives after the result has gone", async () => {
+  let answer!: (reply: { exclude: number[]; understood: string }) => void;
+  interpret.mockImplementation(
+    (_id, _text, signal) =>
+      new Promise((resolve, reject) => {
+        answer = resolve;
+        signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      }),
+  );
+  const onExclude = vi.fn();
+  const { unmount } = render(
+    <SentenceFilter resultId="abc" excludedCount={0} onExclude={onExclude} onClear={vi.fn()} />,
+  );
+  fireEvent.change(box(), { target: { value: "Fjern stuen" } });
+  fireEvent.submit(box());
+  expect(interpret.mock.calls[0][2]?.aborted).toBe(false);
+
+  // A new search unmounts the box before the answer comes back.
+  unmount();
+  expect(interpret.mock.calls[0][2]?.aborted).toBe(true);
+  answer({ exclude: [1, 2], understood: "fjern boliger, stuen" });
+  await new Promise((r) => setTimeout(r, 0));
+  expect(onExclude).not.toHaveBeenCalled();
 });
