@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ArrowUp, LoaderCircle, Sparkles } from "lucide-react";
 import { interpretFilter } from "@/lib/api";
 
 interface SentenceFilterProps {
@@ -44,37 +43,47 @@ export function SentenceFilter({ resultId, excludedCount, onExclude, onClear }: 
     }
   }
 
+  const label = busy ? "Læser…" : "Anvend";
+
+  // One box, chat-style: the send button sits inside it and the Beta tag on
+  // its top edge, so on a phone the sentence keeps the width rather than
+  // sharing it with a button and a tag beside it.
   return (
-    <div className="mb-4 space-y-1.5">
-      <form onSubmit={submit} className="flex gap-2">
-        <div className="relative flex-1">
-          <Sparkles
-            aria-hidden="true"
-            className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-violet-500"
-          />
-          <input
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={200}
-            placeholder="Fx: Fjern alle lejligheder i stuen"
-            aria-label="Filtrer salgene med en sætning"
-            className="h-9 w-full min-w-0 rounded-md border border-input bg-transparent py-1 pl-8 pr-14 text-base shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
-          />
-          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-full border border-violet-200 bg-violet-50 px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-violet-700">
-            Beta
-          </span>
-        </div>
-        <Button type="submit" variant="outline" disabled={busy || text.trim().length < 3}>
-          {busy ? "Læser…" : "Anvend"}
-        </Button>
+    <div className="mb-4 space-y-2">
+      <form
+        onSubmit={submit}
+        className="relative mt-2 flex items-center rounded-xl border border-input bg-background shadow-xs transition-[border-color,box-shadow] focus-within:border-violet-400 focus-within:ring-[3px] focus-within:ring-violet-400/20"
+      >
+        <span className="pointer-events-none absolute -top-2 right-12 rounded-full sm:right-28 border border-violet-200 bg-violet-50 px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wider text-violet-700">
+          Beta
+        </span>
+        <Sparkles aria-hidden="true" className="ml-3 size-4 shrink-0 text-violet-500" />
+        <input
+          type="text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={200}
+          placeholder="Fjern fx lejligheder i stuen"
+          aria-label="Filtrer salgene med en sætning"
+          enterKeyHint="send"
+          className="h-11 min-w-0 flex-1 bg-transparent px-2.5 text-base outline-none placeholder:text-muted-foreground md:text-sm"
+        />
+        <button
+          type="submit"
+          aria-label={label}
+          disabled={busy || text.trim().length < 3}
+          className="mr-1.5 inline-flex size-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-violet-600 text-sm font-medium text-white transition-colors hover:bg-violet-700 disabled:pointer-events-none disabled:bg-violet-200 sm:w-auto sm:px-3"
+        >
+          {busy ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
+          <span className="hidden sm:inline">{label}</span>
+        </button>
       </form>
       {status && (
         <p role="status" className={`text-xs ${status.ok ? "text-foreground" : "text-destructive"}`}>
           {status.text}
         </p>
       )}
-      <div className="flex items-center gap-3 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span>Teksten tolkes af en AI-tjeneste.</span>
         {excludedCount > 0 && (
           <button type="button" onClick={onClear} className="underline underline-offset-2 hover:text-foreground">
