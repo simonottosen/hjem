@@ -49,6 +49,11 @@ type Address struct {
 	// Boliga sale has supplied one, and when BBR was last asked. See bbr.go.
 	BBRPropertyKind PropertyType `json:"-"`
 	BBRCheckedAt    time.Time    `json:"-"`
+
+	// PropertyKindName is PropertyKind as PropertyToName spells it, for the
+	// response only: the text filter reads the types back out of a stored
+	// result, which keeps only what was sent.
+	PropertyKindName string `json:"property_kind,omitempty" gorm:"-"`
 }
 
 // PropertyKind is the type the comparables filter compares: the one read off a

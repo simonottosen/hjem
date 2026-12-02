@@ -109,6 +109,23 @@ export default function App() {
     });
   }, []);
 
+  // What the text filter removes is added to what is already excluded. Never
+  // the searched home: the server leaves it out too, and the page would have
+  // nothing to compare against.
+  const excludeMany = useCallback(
+    (addrIdxs: number[]) => {
+      setExcludedAddrs((prev) => {
+        const next = new Set(prev);
+        for (const i of addrIdxs) {
+          if (i !== data?.primary_idx) next.add(i);
+        }
+        return next;
+      });
+    },
+    [data?.primary_idx],
+  );
+  const clearExcluded = useCallback(() => setExcludedAddrs(new Set()), []);
+
   // Filtered + recomputed data
   const filteredData = useFilteredData(data, excludedAddrs);
 
@@ -333,6 +350,8 @@ export default function App() {
             area={searched?.area ?? null}
             excludedAddrs={excludedAddrs}
             onToggleExcluded={toggleExcluded}
+            onExcludeMany={excludeMany}
+            onClearExcluded={clearExcluded}
           />
         )}
 

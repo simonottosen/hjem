@@ -6,6 +6,7 @@ import { PriceScatterChart } from "./PriceScatterChart";
 import { SqMeterLineChart } from "./SqMeterLineChart";
 import { SalesTable } from "./SalesTable";
 import { SalesFreshness } from "./SalesFreshness";
+import { SentenceFilter } from "./SentenceFilter";
 import { CsvDownloadButton } from "./CsvDownloadButton";
 import { WarningBanner } from "./WarningBanner";
 import { TimeRangeSlider } from "./TimeRangeSlider";
@@ -52,6 +53,8 @@ interface DashboardLayoutProps {
   area: LonLat[] | null;
   excludedAddrs: Set<number>;
   onToggleExcluded: (addrIdx: number) => void;
+  onExcludeMany: (addrIdxs: number[]) => void;
+  onClearExcluded: () => void;
 }
 
 export function DashboardLayout({
@@ -62,6 +65,8 @@ export function DashboardLayout({
   area,
   excludedAddrs,
   onToggleExcluded,
+  onExcludeMany,
+  onClearExcluded,
 }: DashboardLayoutProps) {
   const [domainMin, domainMax] = useMemo(() => computeDomain(data), [data]);
   const [timeRange, setTimeRange] = useState<[number, number]>([
@@ -136,6 +141,15 @@ export function DashboardLayout({
           <CsvDownloadButton query={query} range={range} area={area} />
         </CardHeader>
         <CardContent className="overflow-x-auto">
+          {rawData.text_filter && rawData.result_id && (
+            <SentenceFilter
+              key={rawData.result_id}
+              resultId={rawData.result_id}
+              excludedCount={excludedAddrs.size}
+              onExclude={onExcludeMany}
+              onClear={onClearExcluded}
+            />
+          )}
           <SalesFreshness fetchedAt={rawData.sales_fetched_at} />
           <SalesTable
             data={rawData}

@@ -1,4 +1,4 @@
-import type { ProgressEvent, BoligaRelayOutcome, StoredLookup } from "./types";
+import type { ProgressEvent, BoligaRelayOutcome, StoredLookup, InterpretReply } from "./types";
 import type { LonLat } from "./area";
 
 // Thrown when the server no longer recognises a lookup id: it was replaced by
@@ -177,4 +177,33 @@ export async function fetchStoredResult(id: string): Promise<StoredLookup | null
 // any.
 export function cancelLookup(lookupId: string): void {
   navigator.sendBeacon("/api/cancel", JSON.stringify({ lookup_id: lookupId }));
+}
+
+// Ask the server which addresses a written sentence ("Fjern alle lejligheder i
+// stuen") removes from a stored result. Throws with the server's own Danish
+// message, which says whether to wait, rephrase or give up. An aborted
+// request rejects with the AbortError itself, for the caller to ignore.
+export async function interpretFilter(
+  resultId: string,
+  text: string,
+  signal?: AbortSignal,
+): Promise<InterpretReply> {
+  let resp: Response;
+  try {
+    resp = await fetch("/api/interpret", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ result_id: resultId, text }),
+      signal,
+    });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new Error("Kunne ikke kontakte serveren. Prøv igen.");
+  }
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    const msg: string = data?.error || `Serverfejl ${resp.status}`;
+    throw new Error(msg.charAt(0).toUpperCase() + msg.slice(1));
+  }
+  return data as InterpretReply;
 }
