@@ -61,3 +61,16 @@ it("does not send a sentence too short to mean anything", () => {
   fireEvent.submit(box());
   expect(interpret).not.toHaveBeenCalled();
 });
+
+it("sends on Enter and breaks the line on Shift+Enter", async () => {
+  interpret.mockResolvedValue({ exclude: [], understood: "fjern boliger, stuen" });
+  render(<SentenceFilter resultId="abc" excludedCount={0} onExclude={vi.fn()} onClear={vi.fn()} />);
+
+  fireEvent.change(box(), { target: { value: "Fjern stuen" } });
+  fireEvent.keyDown(box(), { key: "Enter", shiftKey: true });
+  expect(interpret).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(box(), { key: "Enter" });
+  expect(await screen.findByRole("status")).toBeTruthy();
+  expect(interpret).toHaveBeenCalledWith("abc", "Fjern stuen");
+});
