@@ -81,6 +81,7 @@ func NewServer(db *gorm.DB) *server {
 		suggestLimit: newRateLimiter(suggestBurst, suggestEvery),
 		locateLimit:  newRateLimiter(locateBurst, locateEvery),
 		suggestions:  newSuggestCache(),
+		interpreter:  newTextInterpreter(),
 	}
 }
 
@@ -98,6 +99,8 @@ type server struct {
 	suggestLimit *rateLimiter
 	locateLimit  *rateLimiter
 	suggestions  *suggestCache
+	// The text filter (interpret.go); nil in hand-built tests, like bbr.
+	interpreter *textInterpreter
 }
 
 // fillPropertyKinds asks BBR for the types Boliga did not supply. After the
@@ -341,6 +344,9 @@ func (s *server) runLookup(sess *lookupSession, query string, ranges []int, area
 	// Kept before delivery so the page receives the share id with the
 	// result. A failed save costs the link, not the lookup — unless it failed
 	// because the lookup was replaced meanwhile, which Save has then undone.
+	// The text filter works on the stored result, so it is offered only on a
+	// result that has one.
+	luResp.TextFilter = openRouterKey() != ""
 	if err := s.results.Save(sess.ctx, query, ranges, area, filter, luResp); err != nil {
 		if cancelled() {
 			log.Printf("Lookup cancelled before result delivery for %q", query)
@@ -904,6 +910,7 @@ func (s *server) Routes() *http.ServeMux {
 	mux.HandleFunc("/api/suggest", s.handleSuggest())
 	mux.HandleFunc("/api/progress", s.handleProgress())
 	mux.HandleFunc("/api/result", s.handleResult())
+	mux.HandleFunc("/api/interpret", s.handleInterpret())
 	mux.HandleFunc("/api/boliga/ingest", s.handleBoligaIngest())
 	mux.HandleFunc("/api/health", s.handleHealth())
 	mux.HandleFunc("/metrics", s.handleMetrics())
@@ -1027,6 +1034,9 @@ type LookupResponse struct {
 	// ResultID is the share id the finished lookup was stored under, for the
 	// page to put in its address bar. Absent when storing it failed.
 	ResultID string `json:"result_id,omitempty"`
+	// TextFilter says the server can filter this result by a written
+	// sentence (interpret.go), so the page shows the box only when it works.
+	TextFilter bool `json:"text_filter,omitempty"`
 }
 
 type JSONSale struct {
@@ -1137,6 +1147,7 @@ func FormatLookupResponse(addrs []*Address, ranges map[int][]*Address, sales [][
 			resp.PrimaryIndex = i
 		}
 		m[a.DawaID] = i
+		a.PropertyKindName = PropertyToName[a.PropertyKind()]
 		resp.Addrs = append(resp.Addrs, a)
 
 		tempsales := make([]*JSONSale, len(s))

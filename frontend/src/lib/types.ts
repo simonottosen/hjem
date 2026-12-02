@@ -15,6 +15,8 @@ export interface Address {
   built_year: number;
   monthly_owner_expense_dkk: number;
   energy_marking: string;
+  // "house", "apartment", "sharedhouse" or "vacation"; absent when unknown.
+  property_kind?: string;
 }
 
 export interface Sale {
@@ -82,7 +84,16 @@ export interface LookupResponse {
   // The id this result was stored under, for a link that shows it again.
   // Absent when the server could not store it.
   result_id?: string;
+  // The server can filter this result by a written sentence (beta).
+  text_filter?: boolean;
   error?: string;
+}
+
+// What POST /api/interpret answers: the address indices the sentence removes
+// and how it was read.
+export interface InterpretReply {
+  exclude: number[];
+  understood: string;
 }
 
 // What GET /api/result returns: a finished lookup, and the search that made it.

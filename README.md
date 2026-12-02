@@ -138,6 +138,8 @@ The multi-stage Dockerfile builds the React frontend with Node 22 Alpine, then c
 | `POSTGRES_USER` | No | `postgres` | PostgreSQL user |
 | `POSTGRES_DB` | No | `hjem` | PostgreSQL database name |
 | `FLARESOLVERR_URL` | No | — | URL of a running FlareSolverr instance (e.g. `http://flaresolverr:8191`). Enables Dingeo valuation fetching |
+| `OPEN_ROUTER_API` | No | — | [OpenRouter](https://openrouter.ai) key. Enables the text filter (beta) on results |
+| `OPENROUTER_URL` | No | `https://openrouter.ai/api/alpha/decisions` | Override the OpenRouter Decisions endpoint |
 
 ## API Reference
 
@@ -274,6 +276,12 @@ Both address endpoints refuse a request a browser made for another website (`Sec
 ### `GET /api/result?id=<result_id>`
 
 Returns a stored lookup by its share id: `{query, ranges, area, filter, created_at, result}`. `area` is present only for an area search, in the same `[lon, lat]` shape the lookup was sent.
+
+### `POST /api/interpret` (beta)
+
+Filters a stored result by a written sentence, such as "Fjern alle lejligheder i stuen" or "Fjern de dyreste villaer". Body `{"result_id": "…", "text": "…"}` (3–200 characters); answer `{"exclude": [addr_idx, …], "understood": "fjern lejligheder, stuen"}`. Only the sentence is sent to the model (Perplexity Decider Flash on OpenRouter), never the addresses; numbers, directions and floors are read by the server itself. The searched home is never excluded.
+
+Off (`503`) without `OPEN_ROUTER_API`. Limited per client (5 at once, then one more every 30 seconds) and for the whole server (16 a minute, 800 a UTC day), with `429` and `Retry-After` beyond; `403` for `Sec-Fetch-Site: cross-site`; `404` for an unknown or expired result. Answers are cached for 10 minutes. Counted in `/metrics` as `hjem_interpret_requests_total{result=…}` and `hjem_interpret_tokens_total`.
 
 ## How the Three Estimates Work
 

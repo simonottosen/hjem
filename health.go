@@ -47,6 +47,12 @@ var lookupStages = []string{"address", "nearby", "boliga", "bbr", "format", "din
 // FlareSolverr to get past the bot check with — see ErrDingeoUnconfigured.
 var dingeoResults = []string{"ok", "none", "unavailable", "unconfigured"}
 
+// Text filter outcomes (interpret.go). "cached" cost the model nothing;
+// "client_limit" and "budget" were turned away before reaching it; "upstream"
+// is OpenRouter failing or refusing; "error" is everything else that ended
+// without an answer, such as an unknown result id.
+var interpretResults = []string{"ok", "cached", "client_limit", "budget", "upstream", "error"}
+
 type HealthStats struct {
 	mu             sync.Mutex
 	startedAt      time.Time
@@ -69,6 +75,11 @@ type HealthStats struct {
 	stageSeconds   map[string]float64
 	stageRuns      map[string]int64
 	dingeoByResult map[string]int64
+
+	interpretByResult map[string]int64
+	// The model's token use, for watching what a day of sentences costs.
+	interpretInputTokens  int64
+	interpretOutputTokens int64
 }
 
 func NewHealthStats() *HealthStats {
@@ -77,6 +88,8 @@ func NewHealthStats() *HealthStats {
 		stageSeconds:   map[string]float64{},
 		stageRuns:      map[string]int64{},
 		dingeoByResult: map[string]int64{},
+
+		interpretByResult: map[string]int64{},
 	}
 }
 
@@ -104,6 +117,16 @@ func (h *HealthStats) RecordRelayStreets(offloaded, total int) {
 func (h *HealthStats) RecordDingeo(result string) {
 	h.mu.Lock()
 	h.dingeoByResult[result]++
+	h.mu.Unlock()
+}
+
+// RecordInterpret counts one text filter request by outcome, with the tokens
+// it spent when it reached the model.
+func (h *HealthStats) RecordInterpret(result string, inputTokens, outputTokens int) {
+	h.mu.Lock()
+	h.interpretByResult[result]++
+	h.interpretInputTokens += int64(inputTokens)
+	h.interpretOutputTokens += int64(outputTokens)
 	h.mu.Unlock()
 }
 
@@ -264,6 +287,16 @@ func (h *HealthStats) PrometheusMetrics() string {
 	for _, result := range dingeoResults {
 		fmt.Fprintf(&b, "hjem_dingeo_lookups_total{result=%q} %d\n", result, h.dingeoByResult[result])
 	}
+
+	fmt.Fprintf(&b, "# HELP hjem_interpret_requests_total Text filter requests by outcome.\n")
+	fmt.Fprintf(&b, "# TYPE hjem_interpret_requests_total counter\n")
+	for _, result := range interpretResults {
+		fmt.Fprintf(&b, "hjem_interpret_requests_total{result=%q} %d\n", result, h.interpretByResult[result])
+	}
+	fmt.Fprintf(&b, "# HELP hjem_interpret_tokens_total Tokens the text filter's model was sent and returned.\n")
+	fmt.Fprintf(&b, "# TYPE hjem_interpret_tokens_total counter\n")
+	fmt.Fprintf(&b, "hjem_interpret_tokens_total{direction=\"input\"} %d\n", h.interpretInputTokens)
+	fmt.Fprintf(&b, "hjem_interpret_tokens_total{direction=\"output\"} %d\n", h.interpretOutputTokens)
 
 	fmt.Fprintf(&b, "# HELP hjem_rate_limited_total Requests answered 429 by host.\n")
 	fmt.Fprintf(&b, "# TYPE hjem_rate_limited_total counter\n")
