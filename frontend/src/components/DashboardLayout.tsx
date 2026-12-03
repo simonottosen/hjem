@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { LookupResponse } from "@/lib/types";
 import type { LonLat } from "@/lib/area";
-import { computeAdjustedEstimate } from "@/lib/compute";
+import { computeAdjustedEstimate, latestOwnSale, soldBeforeBuilt } from "@/lib/compute";
 import { MetricsRow } from "./MetricsRow";
 import { NeighbourComparison } from "./NeighbourComparison";
 import type { HomeAnswers } from "./ConditionPicker";
@@ -103,6 +103,15 @@ export function DashboardLayout({
     return computeAdjustedEstimate(primary, data.addresses, data.sales, data.sqmeters.global, condition);
   }, [data, condition]);
 
+  // The home's latest sale when it was of the house before the one there now,
+  // which the estimate leaves out and the card says why.
+  const replacedSale = useMemo(() => {
+    const primary = data.addresses?.[data.primary_idx];
+    const own = data.sales ? latestOwnSale(data.sales) : null;
+    if (!primary || !own || !soldBeforeBuilt(own, primary)) return null;
+    return { when: own.when, amount: own.amount, builtYear: own.build_year > 0 ? own.build_year : primary.built_year };
+  }, [data]);
+
   return (
     <div className="space-y-4">
       {data.warnings && data.warnings.length > 0 && (
@@ -113,6 +122,7 @@ export function DashboardLayout({
       {data.comps_estimate && (
         <NeighbourComparison
           estimate={adjusted}
+          replacedSale={replacedSale}
           typical={data.comps_estimate.value}
           condition={condition}
           onConditionChange={onConditionChange}

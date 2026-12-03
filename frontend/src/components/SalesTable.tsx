@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import type { LookupResponse } from "@/lib/types";
 import { formatDKK, formatDate, formatPct } from "@/lib/formatting";
+import { soldBeforeBuilt } from "@/lib/compute";
 import {
   Table,
   TableBody,
@@ -38,6 +39,19 @@ interface SortedSale {
   size: number;
   vsAvg: number | null;
   excluded: boolean;
+  beforeBuilt: boolean;
+}
+
+function BeforeBuilt({ s }: { s: SortedSale }) {
+  if (!s.beforeBuilt) return null;
+  return (
+    <span
+      className="ml-1 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground"
+      title={`Solgt før det nuværende hus blev opført (${s.build_year || s.addr?.built_year}). Bruges ikke i estimaterne.`}
+    >
+      Før nybyggeri
+    </span>
+  );
 }
 
 export function SalesTable({
@@ -72,14 +86,18 @@ export function SalesTable({
 
       const saleYear = new Date(s.when).getFullYear();
       const areaAvg = yearMeanMap[saleYear];
+      // Kept in the table because the sale happened, but its kr/m² is the old
+      // house's price over the new one's area and says nothing against the
+      // year's average.
+      const beforeBuilt = soldBeforeBuilt(s, addr);
       const vsAvg =
-        sqmPrice != null && areaAvg && areaAvg > 0
+        sqmPrice != null && areaAvg && areaAvg > 0 && !beforeBuilt
           ? ((sqmPrice - areaAvg) / areaAvg) * 100
           : null;
 
       const excluded = excludedAddrs.has(s.addr_idx);
 
-      return { ...s, addr, sqmPrice, size, vsAvg, excluded };
+      return { ...s, addr, sqmPrice, size, vsAvg, excluded, beforeBuilt };
     });
 
     items.sort((a, b) => {
@@ -230,6 +248,7 @@ export function SalesTable({
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
               {formatDate(s.when)}
+              <BeforeBuilt s={s} />
             </p>
           </div>
         </div>
@@ -424,6 +443,7 @@ export function SalesTable({
                   </TableCell>
                   <TableCell className="text-xs">
                     {formatDate(s.when)}
+                    <BeforeBuilt s={s} />
                   </TableCell>
                   <TableCell className="text-xs">
                     {s.size || "—"}

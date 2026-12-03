@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { CompsEstimate, LookupResponse } from "@/lib/types";
-import type { AdjustedEstimate } from "@/lib/compute";
+import { soldBeforeBuilt, type AdjustedEstimate } from "@/lib/compute";
 import { formatDKK, formatDate, formatPct } from "@/lib/formatting";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -88,6 +88,11 @@ export function MetricsRow({ data, adjusted }: MetricsRowProps) {
 
   const lastSale = primarySales[0];
   const prevSale = primarySales[1];
+  // A last sale of the house before the one there now is shown, but no
+  // estimate is measured against it: "+199 %" over the old house's price says
+  // nothing about the new one.
+  const lastBeforeBuilt = !!lastSale && !!primary && soldBeforeBuilt(lastSale, primary);
+  const pricedSale = lastBeforeBuilt ? undefined : lastSale;
 
   const salePctChange = useMemo(() => {
     if (!lastSale || !prevSale || prevSale.amount === 0) return null;
@@ -137,19 +142,19 @@ export function MetricsRow({ data, adjusted }: MetricsRowProps) {
   const [showAllValuations, setShowAllValuations] = useState(false);
 
   const compsPctChange = useMemo(() => {
-    if (!comps || !lastSale || lastSale.amount === 0) return null;
-    return ((comps.value - lastSale.amount) / lastSale.amount) * 100;
-  }, [comps, lastSale]);
+    if (!comps || !pricedSale || pricedSale.amount === 0) return null;
+    return ((comps.value - pricedSale.amount) / pricedSale.amount) * 100;
+  }, [comps, pricedSale]);
 
   const adjustedPctChange = useMemo(() => {
-    if (!adjusted || !lastSale || lastSale.amount === 0) return null;
-    return ((adjusted.value - lastSale.amount) / lastSale.amount) * 100;
-  }, [adjusted, lastSale]);
+    if (!adjusted || !pricedSale || pricedSale.amount === 0) return null;
+    return ((adjusted.value - pricedSale.amount) / pricedSale.amount) * 100;
+  }, [adjusted, pricedSale]);
 
   const simplePctChange = useMemo(() => {
-    if (!sqmProjectedValue || !lastSale || lastSale.amount === 0) return null;
-    return ((sqmProjectedValue.value - lastSale.amount) / lastSale.amount) * 100;
-  }, [sqmProjectedValue, lastSale]);
+    if (!sqmProjectedValue || !pricedSale || pricedSale.amount === 0) return null;
+    return ((sqmProjectedValue.value - pricedSale.amount) / pricedSale.amount) * 100;
+  }, [sqmProjectedValue, pricedSale]);
 
   return (
     <TooltipProvider>
@@ -194,7 +199,9 @@ export function MetricsRow({ data, adjusted }: MetricsRowProps) {
                 </div>
                 <p className="text-xs text-muted-foreground">
                   Seneste salg {formatDate(lastSale.when)}
-                  {primary?.building_size > 0 && (
+                  {lastBeforeBuilt ? (
+                    <span>, før det nuværende hus blev opført ({lastSale.build_year || primary.built_year})</span>
+                  ) : primary?.building_size > 0 && (
                     <span>
                       {" "}({Math.round(lastSale.amount / primary.building_size).toLocaleString("da-DK")} kr/m²)
                     </span>

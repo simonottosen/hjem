@@ -116,6 +116,12 @@ func SalesStatistics(addrs []*Address, sales []*JSONSale, stdf int) ([]*JSONSale
 		if sqMeters == 0 {
 			continue
 		}
+		// Its price is of a building that no longer stands, over the area of
+		// the one there now, and would skew the year's mean that every comp
+		// is market-adjusted by.
+		if soldBeforeBuilt(s, addrs[s.AddrIndex]) {
+			continue
+		}
 
 		pricePerSqm := float64(s.Amount) / float64(sqMeters)
 
