@@ -277,6 +277,8 @@ Both address endpoints refuse a request a browser made for another website (`Sec
 
 Returns a stored lookup by its share id: `{query, ranges, area, filter, created_at, result}`. `area` is present only for an area search, in the same `[lon, lat]` shape the lookup was sent.
 
+The page's link (`?lookup=<result_id>&q=…&r=…`) also carries what the reader has done to the result, so that the "Del" button by the result shares it as it looks: the condition answers (`o`, `c0`, `c1`), the excluded addresses as `x` (`addr_idx` runs, `3,5-9,12`, whether ticked off by hand or removed by the text filter; the sentence itself is not carried) and the charts' months as `t` (`201406-202401`). `x` and `t` index into one stored result, so a link whose result has expired searches its address afresh without them. "Del" opens the phone's share sheet where there is one, and otherwise copies the link.
+
 ### `POST /api/interpret` (beta)
 
 Filters a stored result by a written sentence, such as "Fjern alle lejligheder i stuen" or "Fjern de dyreste villaer". Body `{"result_id": "…", "text": "…"}` (3–200 characters); answer `{"exclude": [addr_idx, …], "include": null, "understood": "fjern lejligheder, stuen"}`. A sentence that puts addresses back, such as "Medtag Saxogade igen", answers `{"exclude": [], "include": [addr_idx, …], …}` instead. A street name is matched in the server too, with a misspelling allowed in a long one; "Fjern alt" removes everything only when the sentence says nothing else. Only the sentence is sent to the model (Perplexity Decider Flash on OpenRouter), never the addresses; numbers, directions and floors are read by the server itself. The searched home is never excluded.

@@ -75,6 +75,81 @@ export function writeConditionAnswers(answers: HomeAnswers) {
   window.history.replaceState(null, "", `?${params}`);
 }
 
+// What the reader has narrowed the result to also rides in the link, so that
+// a shared link shows what its sender saw: x, the excluded addresses (ticked
+// off by hand or removed by the text filter), and t, the months the charts
+// are zoomed to. Both describe one stored result: x holds indices into its
+// addresses, and t months within its sales. So they are read only when that
+// result is shown, and writeSearchLink, which every new search goes through,
+// leaves them out. The text filter's sentence is not carried, only what it
+// removed, so that opening a link asks nothing of the model.
+
+function setParam(name: string, value: string | null) {
+  const params = new URLSearchParams(window.location.search);
+  if (value === null) params.delete(name);
+  else params.set(name, value);
+  window.history.replaceState(null, "", `?${params}`);
+}
+
+// As runs, "3,5-9,12": a filter that removes a street takes a run of
+// neighbouring indices, which keeps the link short.
+export function encodeIndices(indices: Iterable<number>): string {
+  const sorted = [...indices].sort((a, b) => a - b);
+  const runs: string[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    runs.push(i === j ? `${sorted[i]}` : `${sorted[i]}-${sorted[j]}`);
+    i = j + 1;
+  }
+  return runs.join(",");
+}
+
+// Held to the result it is read against, as a link is text anyone can edit:
+// only indices of its addresses, and never the searched home, which the page
+// does not let anyone exclude.
+export function readExclusions(search: string, addressCount: number, primaryIdx: number): Set<number> {
+  const out = new Set<number>();
+  const value = new URLSearchParams(search).get("x");
+  if (!value) return out;
+  for (const run of value.split(",")) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(run);
+    if (!m) continue;
+    const from = Number(m[1]);
+    const to = Math.min(Number(m[2] ?? m[1]), addressCount - 1);
+    for (let i = from; i <= to; i++) if (i !== primaryIdx) out.add(i);
+  }
+  return out;
+}
+
+export function writeExclusions(excluded: Set<number>) {
+  setParam("x", excluded.size > 0 ? encodeIndices(excluded) : null);
+}
+
+// To the month, "201406-202611": finer than anyone reads off the charts, and
+// short.
+function month(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+// From the first of the first month to the end of the last, held to the
+// result's own span. Null when absent, malformed or empty after holding, so
+// the charts show everything.
+export function readTimeRange(search: string, min: number, max: number): [number, number] | null {
+  const m = /^(\d{4})(\d{2})-(\d{4})(\d{2})$/.exec(new URLSearchParams(search).get("t") ?? "");
+  if (!m) return null;
+  const from = Math.max(min, Date.UTC(Number(m[1]), Number(m[2]) - 1, 1));
+  const to = Math.min(max, Date.UTC(Number(m[3]), Number(m[4]), 1) - 1);
+  return from < to ? [from, to] : null;
+}
+
+// Nothing is written while the charts show the whole span.
+export function writeTimeRange(range: [number, number], min: number, max: number) {
+  const whole = range[0] <= min && range[1] >= max;
+  setParam("t", whole ? null : `${month(range[0])}-${month(range[1])}`);
+}
+
 export function readSearchLink(search: string): {
   lookupId: string | null;
   link: SearchLink | null;
