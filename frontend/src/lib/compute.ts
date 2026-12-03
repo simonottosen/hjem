@@ -1,101 +1,41 @@
 import type { Address, Sale, Aggregation, CompsEstimate } from "./types";
 
-// --- Sqm Statistics (port of Go SalesStatistics, simplified) ---
-
-export function computeSqmStats(
-  addresses: Address[],
-  sales: Sale[],
-  primaryIdx: number
-): Record<string, Aggregation> {
-  // Group by year
-  const groups: Record<number, number[]> = {};
-  for (const s of sales) {
-    const addr = addresses[s.addr_idx];
-    const size = s.sq_meters > 0 ? s.sq_meters : addr?.building_size ?? 0;
-    if (size === 0) continue;
-    if (soldBeforeBuilt(s, addr)) continue;
-
-    const year = new Date(s.when).getFullYear();
-    const sqmPrice = s.amount / size;
-    if (!groups[year]) groups[year] = [];
-    groups[year].push(sqmPrice);
-  }
-
-  const result: Record<string, Aggregation> = {};
-  for (const [yearStr, prices] of Object.entries(groups)) {
-    if (prices.length === 0) continue;
-    const agg = aggregation(prices);
-    // Use ISO date key matching server format
-    const key = `${yearStr}-01-01T00:00:00Z`;
-    result[key] = agg;
-  }
-
-  return result;
-}
-
 // A sale of a building that no longer stands: Boliga lists every sale with the
 // size and build year of the building on the plot today, so when a house is
 // torn down and rebuilt after a sale, the row puts the old house's price over
 // the new one's area. Such a sale is no comp, no part of a year's mean, and no
 // purchase to measure the home by. Mirrors soldBeforeBuilt in comps.go, which
 // has the example.
-export function soldBeforeBuilt(s: Sale, addr: Address | undefined): boolean {
-  const buildYear = s.build_year > 0 ? s.build_year : addr?.built_year ?? 0;
-  return buildYear > new Date(s.when).getUTCFullYear();
+//
+// Given the yearly means, a sale in the build year that was of the plot
+// (soldAsPlot) counts too. The comps apply that rule themselves, against the
+// mean they market-adjust by. The means themselves, which are the server's
+// SalesStatistics, keep such sales, as they are what a plot is measured
+// against.
+export function soldBeforeBuilt(
+  s: Sale,
+  addr: Address | undefined,
+  globalStats?: Record<string, Aggregation>
+): boolean {
+  const year = new Date(s.when).getUTCFullYear();
+  if (saleBuildYear(s, addr) > year) return true;
+  if (!globalStats) return false;
+  const size = s.sq_meters > 0 ? s.sq_meters : addr?.building_size ?? 0;
+  const mean = globalStats[`${year}-01-01T00:00:00Z`]?.mean ?? 0;
+  return size > 0 && mean > 0 && soldAsPlot(s, addr, s.amount / size, mean);
 }
 
-function aggregation(prices: number[]): Aggregation {
-  const n = prices.length;
-  if (n === 0) return { mean: 0, std: 0, n: 0 };
-
-  const sum = prices.reduce((a, b) => a + b, 0);
-  const mean = sum / n;
-  const variance =
-    prices.reduce((a, p) => a + (p - mean) * (p - mean), 0) / n;
-  const std = Math.sqrt(variance);
-
-  return {
-    mean: Math.round(mean),
-    std: Math.round(std),
-    n,
-  };
+function saleBuildYear(s: Sale, addr: Address | undefined): number {
+  return s.build_year > 0 ? s.build_year : addr?.built_year ?? 0;
 }
 
-// --- Projections (port of Go projection logic) ---
+// A sale in its house's build year at under exp(−PLOT_GAP) of the year's mean
+// kr/m² was of the plot or a shell, not the house. Mirrors soldAsPlot in
+// comps.go, which has the measurement.
+const PLOT_GAP = 0.5;
 
-export function computeProjections(
-  primarySales: Sale[],
-  globalStats: Record<string, Aggregation>,
-  buildingSize: number
-): Array<Record<string, number>> {
-  if (buildingSize === 0) return [];
-
-  const projections: Array<Record<string, number>> = [];
-
-  for (const s of primarySales) {
-    const sqmPrice = s.amount / buildingSize;
-    const saleYear = new Date(s.when).getFullYear();
-    const saleYearKey = `${saleYear}-01-01T00:00:00Z`;
-    const saleYearMean = globalStats[saleYearKey]?.mean;
-    if (!saleYearMean || saleYearMean === 0) continue;
-
-    const factor = sqmPrice / saleYearMean;
-    const proj: Record<string, number> = {};
-
-    for (const [dateStr, agg] of Object.entries(globalStats)) {
-      if (agg.mean === 0) continue;
-      const year = new Date(dateStr).getFullYear();
-      if (year === saleYear) {
-        proj[dateStr] = Math.round(sqmPrice);
-      } else if (year > saleYear) {
-        proj[dateStr] = Math.round(agg.mean * factor);
-      }
-    }
-
-    projections.push(proj);
-  }
-
-  return projections;
+function soldAsPlot(s: Sale, addr: Address | undefined, sqmPrice: number, yearMean: number): boolean {
+  return saleBuildYear(s, addr) === new Date(s.when).getUTCFullYear() && sqmPrice < yearMean * Math.exp(-PLOT_GAP);
 }
 
 // --- Comps Estimate (port of Go ComputeCompsEstimate) ---
@@ -277,6 +217,7 @@ export function computeCompsBenchmark(
       saleYearMean = closestYearMean(globalStats, saleYear);
       if (saleYearMean <= 0) continue;
     }
+    if (soldAsPlot(s, addr, sqmPrice, saleYearMean)) continue;
     const adjusted = sqmPrice * (targetMean / saleYearMean);
 
     // Weights
@@ -381,18 +322,39 @@ export function conditionStep(answer: number | undefined, spread: number): numbe
   return CONDITION_Z[answer] * CONDITION_WEIGHT * Math.max(MIN_SPREAD, Math.min(MAX_SPREAD, spread));
 }
 
+// What a house's age is worth over its comps, in log price, where its
+// condition is not given: the measured premium of a young house, by age up to
+// 5, 10, 15 and 25 years. Mirrors AgePremium in comps.go, which has the
+// measurement.
+const AGE_STEPS: [number, number][] = [[5, 0.058], [10, 0.036], [15, 0.026], [25, 0.012]];
+
+export function agePremium(age: number | undefined): number {
+  if (age === undefined || age < 0) return 0;
+  for (const [maxAge, premium] of AGE_STEPS) if (age <= maxAge) return premium;
+  return 0;
+}
+
+// A condition answer's step, or with no answer what the age is worth.
+function conditionOrAge(answer: number | undefined, spread: number, age: number | undefined): number {
+  return answer && answer >= 1 && answer <= 5 ? conditionStep(answer, spread) : agePremium(age);
+}
+
 // The home's premium over today's benchmark, in log price. ownGap is its gap
-// to the benchmark on the day it was bought, or null when it has no sale.
+// to the benchmark on the day it was bought, or null when it has no sale;
+// ageThen and ageToday the building's age at the purchase and now, which count
+// in place of a condition question left unanswered.
 export function adjustedPremium(
   spread: number,
   ownGap: number | null,
   then?: number,
-  today?: number
+  today?: number,
+  ageThen?: number,
+  ageToday?: number
 ): number {
-  let premium = conditionStep(today, spread);
+  let premium = conditionOrAge(today, spread, ageToday);
   if (ownGap !== null) {
     const gap = Math.max(-MAX_OWN_GAP, Math.min(MAX_OWN_GAP, ownGap));
-    premium += OWN_GAP_WEIGHT * (gap - conditionStep(then, spread));
+    premium += OWN_GAP_WEIGHT * (gap - conditionOrAge(then, spread, ageThen));
   }
   return premium;
 }
@@ -410,6 +372,9 @@ export interface AdjustedEstimate {
   kept: number;
   conditionThen: number;
   conditionToday: number;
+  // The building's year when its age stood in for an unanswered condition
+  // question, then or today; null when no age counted.
+  ageFrom: number | null;
   // The weighted share of the comparable neighbours priced below the home.
   shareBelow: number;
   // The home's own sale against the neighbours of that day, when it has one.
@@ -438,7 +403,8 @@ export function latestOwnSale(sales: Sale[]): Sale | null {
 }
 
 // Null when there is nothing to adjust by: no sale of the home to hold
-// against its neighbours and no answer about its condition today.
+// against its neighbours, no answer about its condition today, and no age
+// young enough to count.
 export function computeAdjustedEstimate(
   primary: Address,
   addresses: Address[],
@@ -455,7 +421,7 @@ export function computeAdjustedEstimate(
   // about this one, and the home is adjusted as one never sold.
   const own = latestOwnSale(sales);
   let purchase: AdjustedEstimate["purchase"] = null;
-  if (own && !soldBeforeBuilt(own, primary)) {
+  if (own && !soldBeforeBuilt(own, primary, globalStats)) {
     const then = computeCompsBenchmark(primary, addresses, sales, globalStats, new Date(own.when).getTime());
     if (then) {
       const ownSize = own.sq_meters > 0 ? own.sq_meters : size;
@@ -472,12 +438,19 @@ export function computeAdjustedEstimate(
       };
     }
   }
-  if (!purchase && !answers.today) return null;
+  // The age of the building on the record today, at the purchase and now.
+  const built = primary.built_year > 0 ? primary.built_year : null;
+  const ageToday = built ? new Date(now).getUTCFullYear() - built : undefined;
+  const ageThen = built && purchase ? new Date(purchase.when).getUTCFullYear() - built : undefined;
+  if (!purchase && !answers.today && agePremium(ageToday) === 0) return null;
 
   const spread = today.logSpread;
-  const conditionThen = purchase ? conditionStep(answers.then, spread) : 0;
-  const conditionToday = conditionStep(answers.today, spread);
-  const premium = adjustedPremium(spread, purchase ? purchase.gap : null, answers.then, answers.today);
+  const conditionThen = purchase ? conditionOrAge(answers.then, spread, ageThen) : 0;
+  const conditionToday = conditionOrAge(answers.today, spread, ageToday);
+  const premium = adjustedPremium(
+    spread, purchase ? purchase.gap : null, answers.then, answers.today, ageThen, ageToday
+  );
+  const ageCounted = (!answers.today && conditionToday !== 0) || (!!purchase && !answers.then && conditionThen !== 0);
   const sqmPrice = today.sqmPrice * Math.exp(premium);
 
   // Knowing what the home sold for narrows the band, but only by what that
@@ -493,6 +466,7 @@ export function computeAdjustedEstimate(
     kept: premium - conditionToday,
     conditionThen,
     conditionToday,
+    ageFrom: ageCounted ? built : null,
     shareBelow: shareBelow(today, sqmPrice),
     purchase,
   };

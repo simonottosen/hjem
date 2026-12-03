@@ -192,6 +192,9 @@ func ComputeCompsBenchmark(
 				continue
 			}
 		}
+		if soldAsPlot(s, addrs[s.AddrIndex], saleSqmPrice, saleYearMean) {
+			continue
+		}
 		adjustedSqmPrice := saleSqmPrice * (targetMean / saleYearMean)
 
 		// Compute weights
@@ -297,13 +300,34 @@ func ComputeCompsBenchmark(
 // for 2.95 M kr and is listed as 218 m² built in 2025, so it would enter the
 // comps as a brand-new house at 27,727 kr/m². In one local sample 4 % of the
 // sales were built after the year they sold. A sale in the year it was built
-// is kept, because that is usually the first sale of a new house.
+// is often the first sale of a new house; soldAsPlot sorts those out.
 func soldBeforeBuilt(s *JSONSale, addr *Address) bool {
-	buildYear := s.BuildYear
-	if buildYear == 0 {
-		buildYear = addr.BoligaBuiltYear
+	return saleBuildYear(s, addr) > s.When.UTC().Year()
+}
+
+func saleBuildYear(s *JSONSale, addr *Address) int {
+	if s.BuildYear != 0 {
+		return s.BuildYear
 	}
-	return buildYear > s.When.UTC().Year()
+	return addr.BoligaBuiltYear
+}
+
+// plotGap is how far under its year's mean kr/m² a sale in its building's
+// build year has to be to count as the plot's.
+const plotGap = 0.5
+
+// soldAsPlot reports a sale in the year its house was built that was of the
+// plot, or a shell, rather than of the house. The sales in a build year are
+// two kinds: in the 1,158 that cmd/new-build fetched, one group sold at about
+// 37 % of the postcode's mean kr/m² that year, priced like the sales of a
+// house built after them, and the other at about 30 % over it, as new houses.
+// Under exp(−plotGap), 61 % of the mean, falls 55 % of the build-year sales
+// against 3 % of houses aged two to five. Left in, the plots carry exactly a
+// new house's build year, so the age kernel weights them most for the very
+// homes they misprice: they pulled young houses' benchmarks down by about
+// 0.07 in log price.
+func soldAsPlot(s *JSONSale, addr *Address, sqmPrice, yearMean float64) bool {
+	return saleBuildYear(s, addr) == s.When.UTC().Year() && sqmPrice < yearMean*math.Exp(-plotGap)
 }
 
 // gaussian returns exp(-(x²)/(2σ²))
@@ -429,14 +453,59 @@ func conditionStep(answer int, spread float64) float64 {
 	return conditionZ[answer] * conditionWeight * math.Max(minSpread, math.Min(maxSpread, spread))
 }
 
+// ageSteps is what a house of a given age sells for over its comps'
+// benchmark, in log price, beyond what the benchmark's own build-year kernel
+// already gives it: the mean gap by age at sale that cmd/new-build measured
+// in December 2026 on 48,393 house sales since 2010 in 18 postcodes with
+// recent building. With the plots sold in the build year left out of the
+// comps, as ComputeCompsBenchmark now does, it was +0.058 (95 % CI +0.045 to
+// +0.070) at ages 1–3, +0.057 at 4–5, +0.036 at 6–10, +0.026 at 11–15 and
+// +0.012 at 16–25, and nothing beyond. It is about half a step of "God", not
+// "Som ny": a new house is a little dearer than the comparable houses it is
+// priced against, not among the dearest in the area. A house in its build
+// year counts with the youngest, since its sales in that year that were not
+// plots are new houses too.
+var ageSteps = []struct {
+	maxAge  int
+	premium float64
+}{{5, 0.058}, {10, 0.036}, {15, 0.026}, {25, 0.012}}
+
+// AgePremium is what a house's age at a date is worth over its comps, in log
+// price, used in place of a condition answer that was not given. A negative
+// age, for a house built after the date or of unknown age, is worth nothing.
+func AgePremium(age int) float64 {
+	if age < 0 {
+		return 0
+	}
+	for _, s := range ageSteps {
+		if age <= s.maxAge {
+			return s.premium
+		}
+	}
+	return 0
+}
+
+// conditionOrAge is a condition answer's step, or with no answer what the
+// house's age is worth.
+func conditionOrAge(answer int, spread float64, age int) float64 {
+	if answer >= 1 && answer <= 5 {
+		return conditionStep(answer, spread)
+	}
+	return AgePremium(age)
+}
+
 // AdjustedPremium is the home's premium over today's benchmark, in log price.
 // ownGap is its gap to the benchmark on the day it was bought, and counts only
-// when hasOwnSale; then and today are the condition answers.
-func AdjustedPremium(spread, ownGap float64, hasOwnSale bool, then, today int) float64 {
-	premium := conditionStep(today, spread)
+// when hasOwnSale; then and today are the condition answers, and ageThen and
+// ageToday the building's age at the purchase and now (negative when not
+// known). An unanswered question counts as what the age is worth, so a young
+// house is lifted a little by default, and one bought young has that part of
+// its purchase gap explained; any answer the user gives replaces it.
+func AdjustedPremium(spread, ownGap float64, hasOwnSale bool, then, today, ageThen, ageToday int) float64 {
+	premium := conditionOrAge(today, spread, ageToday)
 	if hasOwnSale {
 		ownGap = math.Max(-MaxOwnGap, math.Min(MaxOwnGap, ownGap))
-		premium += OwnGapWeight * (ownGap - conditionStep(then, spread))
+		premium += OwnGapWeight * (ownGap - conditionOrAge(then, spread, ageThen))
 	}
 	return premium
 }

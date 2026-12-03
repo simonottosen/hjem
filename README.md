@@ -307,7 +307,7 @@ A minimum of 3 comparable sales are required to produce an estimate. Up to 30 co
 
 The primary address's own sales are excluded from the comparable pool.
 
-A sale listed with a build year after the year it sold is left out of the comps, the yearly means and the home's own purchase. Boliga lists every sale with the size and build year of the building on the plot today, so for a house torn down and rebuilt after a sale the row is the old house's price (or the plot's) over the new house's area. Such sales stay in the sales table, marked "Før nybyggeri". A sale in the year the house was built is kept, as it is usually the first sale of a new house.
+A sale listed with a build year after the year it sold is left out of the comps, the yearly means and the home's own purchase. Boliga lists every sale with the size and build year of the building on the plot today, so for a house torn down and rebuilt after a sale the row is the old house's price (or the plot's) over the new house's area. Such sales stay in the sales table, marked "Før nybyggeri". A sale in the year the house was built is kept when it is the first sale of a new house, and left out the same way when it is the plot's: priced under `exp(−0.5)`, 61 %, of that year's mean DKK/m². Of 1,158 such sales in 18 postcodes, one group sold at about 37 % of the year's mean and the other at about 30 % over it; the cut takes 55 % of them, against 3 % of houses aged two to five.
 
 ### 2. Square-Meter Average
 
@@ -334,10 +334,12 @@ value    = comps estimate today · exp(premium) · m²
 
 - The comps estimate as of a past date is the same calculation with every weight and index taken from that date (`ComputeCompsBenchmark`).
 - `spread` is the weighted log spread of the comparables, held between 0.08 and 0.25. A condition answer is read as a place among the homes sold in the area (worst tenth, next fifth, middle two fifths, next fifth, best tenth), so a step is smaller where the neighbours' prices lie close together.
-- With no answers the value is the comps estimate moved 30 % of the way, in log terms, towards the indexed purchase price. With no ordinary sale of the home on record, only today's condition counts, and the line appears once it is answered.
+- With no answers the value is the comps estimate moved 30 % of the way, in log terms, towards the indexed purchase price. With no ordinary sale of the home on record, only today's condition counts, and the line appears once it is answered, or at once for a house young enough for its age to count (below).
 - The range is the comps' spread, narrowed by `√(1 − 0.3²)` when a purchase is known.
 
 Without an answer about the condition at purchase, as for anyone but the owner, `step(then)` is 0: the gap at the last sale is kept at 30 % with none of it put down to condition.
+
+A house of at most 25 years is the exception: an unanswered question counts as what its age, at that date, is worth over its comps, and any answer replaces it. That is +0.058 at ages 0–5, +0.036 at 6–10, +0.026 at 11–15 and +0.012 at 16–25, the mean gap by age at sale on 48,393 house sales since 2010 in 18 postcodes with recent building (`cmd/new-build`, December 2026; 95 % CI +0.045 to +0.070 at ages 1–3), measured beyond what the comps' own build-year weight already gives. So a young house gets a line of its own with nothing answered, a little over its comps (about half a "God" step, never "Som ny"), and one bought young has that part of its purchase gap put down to age rather than kept. The card says when the age counts ("Nyere hus").
 
 The answers are kept in the link as `o` (owner, `1` or `0`), `c0` and `c1` and change no lookup, so they can be changed with the result showing. `c0` is kept only beside `o=1`, and a link from before the ownership question, with `c0` or `c1` and no `o=`, is read as the owner's. The card "Din bolig mod naboerne" asks the same questions and shows how the figure is made; for a non-owner it labels the sale as the last one ("Seneste salg") rather than the purchase.
 

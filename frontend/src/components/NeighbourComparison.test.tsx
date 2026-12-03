@@ -17,6 +17,7 @@ const RENOVATED: AdjustedEstimate = {
   kept: -0.0337,
   conditionThen: -0.0861,
   conditionToday: 0.0861,
+  ageFrom: null,
   shareBelow: 0.58,
   purchase: {
     when: "2016-03-01T00:00:00Z",
@@ -168,10 +169,29 @@ it("shows a sale of the house before the one there now, says why it is not used,
 
   expect(screen.getByText(/^Ved købet · /)).toBeTruthy();
   expect(screen.getByText("3.600.000 kr")).toBeTruthy();
-  expect(screen.getByText(/Før det nuværende hus blev opført i 2022/)).toBeTruthy();
+  expect(screen.getByText(/Solgt som grund eller før det nuværende hus fra 2022/)).toBeTruthy();
   // Shown, so that its absence is not mistaken for a fault, but not answerable.
   const then = within(screen.getByRole("radiogroup", { name: "Stand ved købet" }));
   expect(then.getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
-  expect(screen.getByText(/Ikke relevant: købet var af huset/)).toBeTruthy();
+  expect(screen.getByText(/Ikke relevant: købet var af grunden eller af huset/)).toBeTruthy();
   expect(screen.getByRole("radiogroup", { name: "Stand i dag, inkl. det du har renoveret" })).toBeTruthy();
+});
+
+// A house from 2022 with no usable sale and no answer is lifted by its age,
+// and the card says so where the answer would go.
+it("says when a young house's age stands in for its condition today", () => {
+  render(
+    <NeighbourComparison
+      estimate={{ ...RENOVATED, premium: 0.058, kept: 0, conditionThen: 0, conditionToday: 0.058, ageFrom: 2022, purchase: null }}
+      replacedSale={{ when: "2019-02-26T00:00:00Z", amount: 3_600_000, builtYear: 2022 }}
+      typical={10_000_000}
+      condition={{ owner: true }}
+      onConditionChange={vi.fn()}
+    />
+  );
+
+  expect(screen.getByText("Ikke besvaret: regnet som et nyere hus fra 2022.")).toBeTruthy();
+  expect(screen.getByText("Nyere hus (fra 2022)").nextSibling?.textContent).toBe("+6,0 %");
+  expect(screen.queryByText(/Regnes for varigt/)).toBeNull();
+  expect(screen.getByText(/Uden svar regnes et hus på højst 25 år/)).toBeTruthy();
 });

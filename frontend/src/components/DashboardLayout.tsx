@@ -133,7 +133,7 @@ export function DashboardLayout({
   const replacedSale = useMemo(() => {
     const primary = data.addresses?.[data.primary_idx];
     const own = data.sales ? latestOwnSale(data.sales) : null;
-    if (!primary || !own || !soldBeforeBuilt(own, primary)) return null;
+    if (!primary || !own || !soldBeforeBuilt(own, primary, data.sqmeters.global)) return null;
     return { when: own.when, amount: own.amount, builtYear: own.build_year > 0 ? own.build_year : primary.built_year };
   }, [data]);
 
