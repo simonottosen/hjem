@@ -120,6 +120,26 @@ func TestInterpretRemovesAndSaysHow(t *testing.T) {
 	}
 }
 
+// A sentence that puts addresses back answers with include, and the page tells
+// it from a removal by include being a list rather than null.
+func TestInterpretPutsBackAndSaysSo(t *testing.T) {
+	fakeOpenRouter(t, http.StatusOK, map[string]float64{"asks_filter": .95})
+	s, id := interpretServer(t)
+
+	rec := postInterpret(s, interpretBody(id, "Medtag Valbyvej igen"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	if want := `"exclude":[],"include":[2]`; !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("body = %s, want it to contain %s", rec.Body, want)
+	}
+
+	rec = postInterpret(s, interpretBody(id, "Fjern Valbyvej"))
+	if want := `"exclude":[2],"include":null`; !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("body = %s, want it to contain %s", rec.Body, want)
+	}
+}
+
 func TestInterpretRefusesBadInput(t *testing.T) {
 	calls := fakeOpenRouter(t, http.StatusOK, nil)
 	s, id := interpretServer(t)

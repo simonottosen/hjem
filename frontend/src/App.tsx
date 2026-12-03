@@ -124,6 +124,14 @@ export default function App() {
     },
     [data?.primary_idx],
   );
+  // "Medtag … igen" in the text filter puts addresses back.
+  const includeMany = useCallback((addrIdxs: number[]) => {
+    setExcludedAddrs((prev) => {
+      const next = new Set(prev);
+      for (const i of addrIdxs) next.delete(i);
+      return next;
+    });
+  }, []);
   const clearExcluded = useCallback(() => setExcludedAddrs(new Set()), []);
 
   // Filtered + recomputed data
@@ -351,6 +359,7 @@ export default function App() {
             excludedAddrs={excludedAddrs}
             onToggleExcluded={toggleExcluded}
             onExcludeMany={excludeMany}
+            onIncludeMany={includeMany}
             onClearExcluded={clearExcluded}
           />
         )}

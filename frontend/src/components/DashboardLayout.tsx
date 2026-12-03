@@ -54,6 +54,7 @@ interface DashboardLayoutProps {
   excludedAddrs: Set<number>;
   onToggleExcluded: (addrIdx: number) => void;
   onExcludeMany: (addrIdxs: number[]) => void;
+  onIncludeMany: (addrIdxs: number[]) => void;
   onClearExcluded: () => void;
 }
 
@@ -66,6 +67,7 @@ export function DashboardLayout({
   excludedAddrs,
   onToggleExcluded,
   onExcludeMany,
+  onIncludeMany,
   onClearExcluded,
 }: DashboardLayoutProps) {
   const [domainMin, domainMax] = useMemo(() => computeDomain(data), [data]);
@@ -147,6 +149,7 @@ export function DashboardLayout({
               resultId={rawData.result_id}
               excludedCount={excludedAddrs.size}
               onExclude={onExcludeMany}
+              onInclude={onIncludeMany}
               onClear={onClearExcluded}
             />
           )}

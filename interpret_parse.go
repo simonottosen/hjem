@@ -179,11 +179,98 @@ func filterAddrs(resp *LookupResponse) []filterAddr {
 	return out
 }
 
+var textWordRx = regexp.MustCompile(`[a-z0-9]+`)
+
+// streetMatch is where a street of the result is named in the folded
+// sentence.
+type streetMatch struct {
+	street     string
+	start, end int
+}
+
+// findStreets finds the result's streets in the folded sentence, allowing a
+// letter or two of misspelling on longer names: "Haderslevsgade" is
+// Haderslevgade, "Flensborgade" Flensborggade. The streets are a closed list,
+// like the property types, so code reads them rather than leaving them to
+// the model alone, which missed "Fjern alt på Haderslevsgade" while it found
+// "Fjern Haderslevsgade". Names under seven letters must be exact, so "stuen"
+// is never a street called Stien.
+func findStreets(low string, streets []string) []streetMatch {
+	words := textWordRx.FindAllStringIndex(low, -1)
+	var out []streetMatch
+	for _, s := range streets {
+		name := textWordRx.FindAllString(foldText(s), -1)
+		k := len(name)
+		if k == 0 || k > len(words) {
+			continue
+		}
+		want := strings.Join(name, " ")
+		allowed := 0
+		switch n := len(want); {
+		case n >= 12:
+			allowed = 2
+		case n >= 7:
+			allowed = 1
+		}
+		for i := 0; i+k <= len(words); i++ {
+			parts := make([]string, k)
+			for j := range k {
+				parts[j] = low[words[i+j][0]:words[i+j][1]]
+			}
+			if editDistance(strings.Join(parts, " "), want) <= allowed {
+				out = append(out, streetMatch{s, words[i][0], words[i+k-1][1]})
+				break
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].start < out[j].start })
+	return out
+}
+
+// spellStreets rewrites the streets findStreets found in their own spelling,
+// so a house number after a misspelt name ("Haderslevsgade 25") is still read
+// as one. Overlapping matches keep the first.
+func spellStreets(low string, matches []streetMatch) string {
+	var b strings.Builder
+	at := 0
+	for _, m := range matches {
+		if m.start < at {
+			continue
+		}
+		b.WriteString(low[at:m.start])
+		b.WriteString(foldText(m.street))
+		at = m.end
+	}
+	b.WriteString(low[at:])
+	return b.String()
+}
+
+// editDistance is the Levenshtein distance between a and b.
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur := make([]int, len(rb)+1)
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(rb)]
+}
+
 // textCandidates are the streets, postcodes and types the model is asked
 // about. Only streets sharing their first four letters with a word in the
-// sentence are asked about: that still catches "flensborgade" for
-// Flensborggade, and a radius of a hundred streets does not become a hundred
-// questions.
+// sentence, or that findStreets finds in it, are asked about: a radius of a
+// hundred streets does not become a hundred questions.
 type textCandidates struct {
 	streets []string
 	zips    []string
@@ -204,10 +291,12 @@ func candidatesFor(text string, addrs []filterAddr) textCandidates {
 	}
 
 	var c textCandidates
+	var all []string
 	seenS, seenZ, seenK := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, a := range addrs {
 		if s := a.street; s != "" && !seenS[s] {
 			seenS[s] = true
+			all = append(all, s)
 			// The street's own words: "H.C. Ørsteds Vej" is named as "ørsteds".
 			for _, w := range strings.FieldsFunc(foldText(s), func(r rune) bool { return r == ' ' || r == '.' || r == '-' }) {
 				if len([]rune(w)) >= 3 && named[prefix(w)] {
@@ -223,6 +312,11 @@ func candidatesFor(text string, addrs []filterAddr) textCandidates {
 		if k := a.kind; k != "" && !seenK[k] {
 			seenK[k] = true
 			c.kinds = append(c.kinds, k)
+		}
+	}
+	for _, m := range findStreets(foldText(text), all) {
+		if !slices.Contains(c.streets, m.street) {
+			c.streets = append(c.streets, m.street)
 		}
 	}
 	sort.Strings(c.streets)
@@ -309,7 +403,9 @@ type textRelative struct {
 }
 
 type textFilter struct {
-	mode         string // fjern, behold, alt, intet
+	// fjern, behold, alt, intet; medtag and medtag_alt put back what fjern
+	// and alt would remove.
+	mode         string
 	kinds        []string
 	streets      []string
 	zips         []string
@@ -375,7 +471,16 @@ var (
 	textRequestVerb = regexp.MustCompile(`\b(fjern\w*|behold\w*|vis kun|smid|udelad\w*|skjul\w*|kun se|jeg vil kun|` +
 		`remove|keep|exclude|drop|hide|show only)\b`)
 	textRemoveAll = regexp.MustCompile(`\b(fjern|smid|remove)\w*\s+(alt|alle|dem alle|everything|all)\b`)
-	textKeepCue   = regexp.MustCompile(`\b(behold kun|kun behold\w*|vis kun|kun vis\w*|kun se|kun have|undtagen|` +
+	// The whole sentence is "remove (or include) everything", give or take a
+	// noun and "igen": nothing else in it, understood or not.
+	textAllOnly = regexp.MustCompile(`^\W*(fjern|smid|remove|medtag|inkluder|include|gendan|vis|tag)\w*\s+` +
+		`(alt|alle|dem alle|everything|all)(\s+(boligerne|boliger|adresserne|adresser|salgene|salg|sammen|med|igen|` +
+		`homes|of them|again|back))*\W*$`)
+	// Putting removed addresses back, the opposite of a removal.
+	textIncludeVerb = regexp.MustCompile(`\b(medtag\w*|inkluder\w*|tilfoej\w*|gendan\w*|tag (\w+ ){0,4}med|` +
+		`vis (\w+ ){0,4}igen|include|add back|bring back|put back|restore)\b`)
+	textKeepCue = regexp.MustCompile(`\b(behold kun|kun behold\w*|vis kun|kun vis\w*|kun se|kun have|undtagen|` +
+		`medtag kun|inkluder kun|include only|` +
 		`bortset fra|ikke er\b|ikke ligner|keep only|show only|only show|except)`)
 	textTopWords = regexp.MustCompile(`oeverste|tagetage|oeverst|top floor|penthouse`)
 	textSimilar  = regexp.MustCompile(`\b(ligner|lignende|som|magen til|svarer til)\s+(\w+\s+)?(min|mit|mine)\b`)
@@ -647,12 +752,14 @@ func readRelative(low string) *textRelative {
 
 // interpretText turns the sentence and the model's answers into a filter.
 func interpretText(text string, ans textAnswers, c textCandidates) textFilter {
-	low := foldText(text)
+	found := findStreets(foldText(text), c.streets)
+	low := spellStreets(foldText(text), found)
 	var flt textFilter
 
 	var affirmed []string
 	for i, s := range c.streets {
-		if ans.p(fmt.Sprintf("street_%d", i)) >= 0.5 {
+		if ans.p(fmt.Sprintf("street_%d", i)) >= 0.5 ||
+			slices.ContainsFunc(found, func(m streetMatch) bool { return m.street == s }) {
 			affirmed = append(affirmed, s)
 		}
 	}
@@ -735,21 +842,30 @@ func interpretText(text string, ans textAnswers, c textCandidates) textFilter {
 
 	hasCond := len(flt.kinds) > 0 || len(flt.streets) > 0 || len(flt.zips) > 0 || len(flt.conds) > 0 ||
 		len(flt.houseNumbers) > 0 || flt.topFloor || rel != nil
+	include := textIncludeVerb.MatchString(low)
 	switch {
 	// A request verb makes it a request; without one the model decides, so
 	// a question that merely mentions "lejlighed" is not one.
-	case !textRequestVerb.MatchString(low) && ans.p("asks_filter") < 0.5:
+	case !textRequestVerb.MatchString(low) && !include && ans.p("asks_filter") < 0.5:
 		flt.mode = "intet"
 	case !hasCond:
-		// Removing everything is the costliest misreading, so it needs the
-		// words themselves.
-		if textRemoveAll.MatchString(low) && !strings.Contains(low, "ikke") {
+		// Removing everything is the costliest misreading, so it takes a
+		// sentence that says only that. "Fjern alt på <a street not
+		// understood>" removes nothing, rather than everything.
+		switch {
+		case !textAllOnly.MatchString(low):
+			flt.mode = "intet"
+		case include:
+			flt.mode = "medtag_alt"
+		case textRemoveAll.MatchString(low):
 			flt.mode = "alt"
-		} else {
+		default:
 			flt.mode = "intet"
 		}
 	case textKeepCue.MatchString(low):
 		flt.mode = "behold"
+	case include:
+		flt.mode = "medtag"
 	default:
 		flt.mode = "fjern"
 	}
@@ -888,9 +1004,10 @@ func quartiles(vals []float64) (float64, float64) {
 	return s[int(math.Ceil(0.25*n))-1], s[int(math.Ceil(0.75*n))-1]
 }
 
-// removedBy is the indices the filter removes. The searched home is never
-// among them; it is the comparison, not one of the compared.
-func removedBy(addrs []filterAddr, primary int, flt textFilter) []int {
+// matchedBy is the indices the filter removes, or for medtag puts back. The
+// searched home is never among them; it is the comparison, not one of the
+// compared.
+func matchedBy(addrs []filterAddr, primary int, flt textFilter) []int {
 	var others []filterAddr
 	var home filterAddr
 	for _, a := range addrs {
@@ -902,9 +1019,9 @@ func removedBy(addrs []filterAddr, primary int, flt textFilter) []int {
 	}
 	var hit []filterAddr
 	switch flt.mode {
-	case "alt":
+	case "alt", "medtag_alt":
 		hit = others
-	case "fjern", "behold":
+	case "fjern", "behold", "medtag":
 		plain := len(flt.kinds) > 0 || len(flt.streets) > 0 || len(flt.zips) > 0 || len(flt.conds) > 0
 		// "Øverste etage" is the highest floor seen in the same building.
 		type building struct{ street, number, zip string }
@@ -1116,6 +1233,8 @@ func describeFilter(flt textFilter) string {
 		return "ingen filtrering — skriv fx “Fjern alle lejligheder i stuen”"
 	case "alt":
 		return "fjern alle boliger"
+	case "medtag_alt":
+		return "medtag alle boliger igen"
 	}
 	var parts []string
 	var kinds []string
@@ -1170,9 +1289,6 @@ func describeFilter(flt textFilter) string {
 			parts = append(parts, textMineWord[rel.field][side]+" end din bolig")
 		}
 	}
-	verb := "fjern "
-	if flt.mode == "behold" {
-		verb = "behold kun "
-	}
+	verb := map[string]string{"fjern": "fjern ", "behold": "behold kun ", "medtag": "medtag igen: "}[flt.mode]
 	return verb + strings.Join(parts, ", ")
 }

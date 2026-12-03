@@ -56,7 +56,7 @@ docker run -p 8080:8080 hjem
    - Square-meter aggregation by year
    - Dingeo valuations (optional, skipped if FlareSolverr unavailable)
 5. The finished response is stored (`storedlookup.go`) under a share id, separate from the `lookup_id`, and returned as `result_id`. The page writes `?lookup=<result_id>&q=…&r=…` (or `a=<polyline>` in place of `r=` for an area) into the address bar; opening that link fetches `GET /api/result?id=` and renders without re-running the lookup. A `q=` link needs no pick from the list. The outlier filter is no longer the user's choice: every search sends `filter_below_std: 1` (`OUTLIER_FILTER_SIGMA` in `lib/api.ts`), and an older link's `f=` is ignored. Stored results expire after 30 days, after which the link falls back to searching `q` afresh
-6. Text filter (beta): on a stored result the page can send `POST /api/interpret` `{result_id, text}` → `{exclude: [addr_idx], understood}`. The model (`perplexity/pplx-decider-flash-v1.3:free`, OpenRouter Decisions API) gets only the sentence and a glossary and answers yes/no questions about it; code reads numbers, units, directions, floors, house numbers, vague words and "… end min", and filters the stored addresses. Limits: per client burst 5, then 1 per 30 s; whole server 16/min and 800/UTC day; pause on OpenRouter 429 (its `Retry-After`) and 10 min on 402/403; 10-minute cache by result + sentence. The searched home is never removed
+6. Text filter (beta): on a stored result the page can send `POST /api/interpret` `{result_id, text}` → `{exclude: [addr_idx], include, understood}` (`include` is a list, and `exclude` empty, when the sentence puts addresses back: "Medtag … igen"; otherwise null). The model (`perplexity/pplx-decider-flash-v1.3:free`, OpenRouter Decisions API) gets only the sentence and a glossary and answers yes/no questions about it; code reads numbers, units, directions, floors, house numbers, vague words, "… end min" and street names (edit distance 1 from 7 letters, 2 from 12), and filters the stored addresses. Limits: per client burst 5, then 1 per 30 s; whole server 16/min and 800/UTC day; pause on OpenRouter 429 (its `Retry-After`) and 10 min on 402/403; 10-minute cache by result + sentence. The searched home is never removed
 
 ### Backend files
 - `api.go` — HTTP routes, `handleLookup`, `runLookup` orchestration, `handleLocate`. `/download/csv` takes `a=<polyline>` (Google encoded polyline, precision 5) as an alternative to `range=`
@@ -75,7 +75,7 @@ docker run -p 8080:8080 hjem
 - `ratelimit.go` — Per-client token buckets for `/api/suggest` and `/api/locate`, keyed by `clientKey` (`clientip.go`), and the cross-site refusal. The 8-slot cap on calls to Adressevælgeren is in `adressevaelger.go` (`avGet`), as is the suggest cache
 - `sessions.go` — Per-lookup sessions keyed by `lookup_id`: each owns a `Progress` and a cancel func, so concurrent users don't cancel each other. Caps active lookups at 8 (429 beyond), evicts finished ones after 15 min
 - `interpret.go` — `/api/interpret`: validation, per-client and server-wide budget, pause, cache, the OpenRouter call (own `http.Client`, 10 s, no retries)
-- `interpret_parse.go` — the text filter's reading: the questions to the model, the sentence parsed in code (matched in a folded æ→ae/ø→oe/å→aa form, because Go's `\b` is ASCII), `removedBy`, and the Danish "Forstået som" summary. `property_kind` on each response address is what it filters types by
+- `interpret_parse.go` — the text filter's reading: the questions to the model, the sentence parsed in code (matched in a folded æ→ae/ø→oe/å→aa form, because Go's `\b` is ASCII), `findStreets`, `matchedBy`, and the Danish "Forstået som" summary. `property_kind` on each response address is what it filters types by
 - `health.go` — `/api/health` + Prometheus `/metrics`
 - `app/main.go` — Entry point: flags, DB init, server start
 
@@ -88,7 +88,7 @@ docker run -p 8080:8080 hjem
 - `src/lib/compute.ts` — Client-side comps, sqm stats, projections
 - `src/lib/api.ts` — fetch() wrappers
 - `src/components/SearchForm.tsx` — The search in steps: pick the address, choose radius or drawn area, search
-- `src/components/SentenceFilter.tsx` — The text filter box (beta) in the sales card; what it removes is added to the exclusions
+- `src/components/SentenceFilter.tsx` — The text filter box (beta) in the sales card; what it removes is added to the exclusions, and what "Medtag … igen" names is taken out of them
 - `src/components/AddressCombobox.tsx` — The live address list (debounced `/api/suggest`, keyboard and ARIA combobox); a building opens to its units
 - `src/components/ui/` — Radix UI primitives (tabs, card, button, etc.)
 

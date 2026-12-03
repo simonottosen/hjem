@@ -279,7 +279,7 @@ Returns a stored lookup by its share id: `{query, ranges, area, filter, created_
 
 ### `POST /api/interpret` (beta)
 
-Filters a stored result by a written sentence, such as "Fjern alle lejligheder i stuen" or "Fjern de dyreste villaer". Body `{"result_id": "…", "text": "…"}` (3–200 characters); answer `{"exclude": [addr_idx, …], "understood": "fjern lejligheder, stuen"}`. Only the sentence is sent to the model (Perplexity Decider Flash on OpenRouter), never the addresses; numbers, directions and floors are read by the server itself. The searched home is never excluded.
+Filters a stored result by a written sentence, such as "Fjern alle lejligheder i stuen" or "Fjern de dyreste villaer". Body `{"result_id": "…", "text": "…"}` (3–200 characters); answer `{"exclude": [addr_idx, …], "include": null, "understood": "fjern lejligheder, stuen"}`. A sentence that puts addresses back, such as "Medtag Saxogade igen", answers `{"exclude": [], "include": [addr_idx, …], …}` instead. A street name is matched in the server too, with a misspelling allowed in a long one; "Fjern alt" removes everything only when the sentence says nothing else. Only the sentence is sent to the model (Perplexity Decider Flash on OpenRouter), never the addresses; numbers, directions and floors are read by the server itself. The searched home is never excluded.
 
 Off (`503`) without `OPEN_ROUTER_API`. Limited per client (5 at once, then one more every 30 seconds) and for the whole server (16 a minute, 800 a UTC day), with `429` and `Retry-After` beyond; `403` for `Sec-Fetch-Site: cross-site`; `404` for an unknown or expired result. Answers are cached for 10 minutes. Counted in `/metrics` as `hjem_interpret_requests_total{result=…}` and `hjem_interpret_tokens_total`.
 

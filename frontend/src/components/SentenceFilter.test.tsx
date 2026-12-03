@@ -18,7 +18,7 @@ const box = () => screen.getByRole("textbox", { name: "Filtrer salgene med en s�
 it("removes what the sentence names and says how it was read", async () => {
   interpret.mockResolvedValue({ exclude: [2, 4], understood: "fjern lejligheder, stuen" });
   const onExclude = vi.fn();
-  render(<SentenceFilter resultId="abc" excludedCount={0} onExclude={onExclude} onClear={vi.fn()} />);
+  render(<SentenceFilter resultId="abc" excludedCount={0} onExclude={onExclude} onInclude={vi.fn()} onClear={vi.fn()} />);
 
   expect(screen.getByText("Beta")).toBeTruthy();
   fireEvent.change(box(), { target: { value: "Fjern alle lejligheder i stuen" } });
@@ -31,10 +31,26 @@ it("removes what the sentence names and says how it was read", async () => {
   expect(onExclude).toHaveBeenCalledWith([2, 4]);
 });
 
+it("puts back what a 'medtag … igen' sentence names", async () => {
+  interpret.mockResolvedValue({ exclude: [], include: [3, 7], understood: "medtag igen: boliger, Saxogade" });
+  const onExclude = vi.fn();
+  const onInclude = vi.fn();
+  render(<SentenceFilter resultId="abc" excludedCount={2} onExclude={onExclude} onInclude={onInclude} onClear={vi.fn()} />);
+
+  fireEvent.change(box(), { target: { value: "Medtag Saxogade igen" } });
+  fireEvent.submit(box());
+
+  expect((await screen.findByRole("status")).textContent).toBe(
+    "Forstået som: medtag igen: boliger, Saxogade. 2 boliger medtaget igen.",
+  );
+  expect(onInclude).toHaveBeenCalledWith([3, 7]);
+  expect(onExclude).not.toHaveBeenCalled();
+});
+
 it("shows the server's message and removes nothing when it fails", async () => {
   interpret.mockRejectedValue(new Error("Tekstfilteret er optaget lige nu — prøv igen om lidt"));
   const onExclude = vi.fn();
-  render(<SentenceFilter resultId="abc" excludedCount={0} onExclude={onExclude} onClear={vi.fn()} />);
+  render(<SentenceFilter resultId="abc" excludedCount={0} onExclude={onExclude} onInclude={vi.fn()} onClear={vi.fn()} />);
 
   fireEvent.change(box(), { target: { value: "Fjern stuen" } });
   fireEvent.submit(box());
@@ -46,17 +62,17 @@ it("shows the server's message and removes nothing when it fails", async () => {
 it("offers to include everything again once something is excluded", () => {
   const onClear = vi.fn();
   const { rerender } = render(
-    <SentenceFilter resultId="abc" excludedCount={0} onExclude={vi.fn()} onClear={onClear} />,
+    <SentenceFilter resultId="abc" excludedCount={0} onExclude={vi.fn()} onInclude={vi.fn()} onClear={onClear} />,
   );
   expect(screen.queryByRole("button", { name: "Medtag alle igen" })).toBeNull();
 
-  rerender(<SentenceFilter resultId="abc" excludedCount={3} onExclude={vi.fn()} onClear={onClear} />);
+  rerender(<SentenceFilter resultId="abc" excludedCount={3} onExclude={vi.fn()} onInclude={vi.fn()} onClear={onClear} />);
   fireEvent.click(screen.getByRole("button", { name: "Medtag alle igen" }));
   expect(onClear).toHaveBeenCalled();
 });
 
 it("does not send a sentence too short to mean anything", () => {
-  render(<SentenceFilter resultId="abc" excludedCount={0} onExclude={vi.fn()} onClear={vi.fn()} />);
+  render(<SentenceFilter resultId="abc" excludedCount={0} onExclude={vi.fn()} onInclude={vi.fn()} onClear={vi.fn()} />);
   fireEvent.change(box(), { target: { value: "hi" } });
   fireEvent.submit(box());
   expect(interpret).not.toHaveBeenCalled();
@@ -64,7 +80,7 @@ it("does not send a sentence too short to mean anything", () => {
 
 it("sends on Enter and breaks the line on Shift+Enter", async () => {
   interpret.mockResolvedValue({ exclude: [], understood: "fjern boliger, stuen" });
-  render(<SentenceFilter resultId="abc" excludedCount={0} onExclude={vi.fn()} onClear={vi.fn()} />);
+  render(<SentenceFilter resultId="abc" excludedCount={0} onExclude={vi.fn()} onInclude={vi.fn()} onClear={vi.fn()} />);
 
   fireEvent.change(box(), { target: { value: "Fjern stuen" } });
   fireEvent.keyDown(box(), { key: "Enter", shiftKey: true });
@@ -86,7 +102,7 @@ it("drops an answer that arrives after the result has gone", async () => {
   );
   const onExclude = vi.fn();
   const { unmount } = render(
-    <SentenceFilter resultId="abc" excludedCount={0} onExclude={onExclude} onClear={vi.fn()} />,
+    <SentenceFilter resultId="abc" excludedCount={0} onExclude={onExclude} onInclude={vi.fn()} onClear={vi.fn()} />,
   );
   fireEvent.change(box(), { target: { value: "Fjern stuen" } });
   fireEvent.submit(box());
