@@ -1,0 +1,83 @@
+// @vitest-environment jsdom
+
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { NeighbourComparison } from "./NeighbourComparison";
+import type { AdjustedEstimate } from "@/lib/compute";
+
+afterEach(cleanup);
+
+// Bought 18 % under the neighbours in worn condition, good today.
+const RENOVATED: AdjustedEstimate = {
+  value: 4_215_166,
+  low: 3_500_000,
+  high: 4_850_000,
+  typical: 4_000_000,
+  premium: 0.0524,
+  kept: -0.0337,
+  conditionThen: -0.0861,
+  conditionToday: 0.0861,
+  shareBelow: 0.58,
+  purchase: {
+    when: "2016-03-01T00:00:00Z",
+    amount: 2_460_000,
+    typical: 3_000_000,
+    gap: Math.log(0.82),
+    capped: false,
+    shareBelow: 0.2,
+  },
+};
+
+it("shows the home against its neighbours at purchase and today, and how the figure is made", () => {
+  render(
+    <NeighbourComparison
+      estimate={RENOVATED}
+      typical={4_000_000}
+      condition={{ then: 2, today: 4 }}
+      onConditionChange={vi.fn()}
+    />
+  );
+
+  expect(screen.getByText("2.460.000 kr")).toBeTruthy();
+  expect(screen.getByText(/18 % under sammenlignelige naboer dengang/)).toBeTruthy();
+  expect(screen.getByText(/dyrere end 20 % af dem/)).toBeTruthy();
+  expect(screen.getByText("~4.215.166 kr")).toBeTruthy();
+  expect(screen.getByText(/5 % over sammenlignelige naboer/)).toBeTruthy();
+
+  expect(screen.getByText("Heraf stand ved købet (Slidt)").nextSibling?.textContent).toBe("−8,2 %");
+  expect(screen.getByText("Regnes for varigt (30 % af resten)").nextSibling?.textContent).toBe("−3,3 %");
+  expect(screen.getByText("Stand i dag (God)").nextSibling?.textContent).toBe("+9,0 %");
+  expect(screen.getByText("I dag i forhold til naboerne").nextSibling?.textContent).toBe("+5,4 %");
+  // Worn to good is 0.1722 in log price: 15.8 % of today's value.
+  expect(screen.getByText("666.794 kr")).toBeTruthy();
+});
+
+it("hands a changed answer on, keeping the other", () => {
+  const onConditionChange = vi.fn();
+  render(
+    <NeighbourComparison
+      estimate={RENOVATED}
+      typical={4_000_000}
+      condition={{ then: 2, today: 4 }}
+      onConditionChange={onConditionChange}
+    />
+  );
+
+  fireEvent.click(
+    within(screen.getByRole("radiogroup", { name: "Stand ved købet" })).getByRole("radio", { name: "Dårlig" })
+  );
+
+  expect(onConditionChange).toHaveBeenCalledWith({ then: 1, today: 4 });
+});
+
+// A home with no sale of its own has no purchase to answer for, and until its
+// condition today is given there is nothing to adjust: what is shown is the
+// neighbours' figure, and the one question that can be asked.
+it("asks only for the condition today when the home has no sale", () => {
+  render(<NeighbourComparison estimate={null} typical={4_000_000} condition={{}} onConditionChange={vi.fn()} />);
+
+  expect(screen.getByText("~4.000.000 kr")).toBeTruthy();
+  expect(screen.queryByRole("radiogroup", { name: "Stand ved købet" })).toBeNull();
+  expect(screen.getByRole("radiogroup", { name: "Stand i dag, inkl. det du har renoveret" })).toBeTruthy();
+  expect(screen.queryByText("I dag i forhold til naboerne")).toBeNull();
+});

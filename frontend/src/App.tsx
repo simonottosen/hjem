@@ -3,7 +3,15 @@ import { ExternalLink, Pencil } from "lucide-react";
 import { useSearch } from "@/hooks/useSearch";
 import { useProgress } from "@/hooks/useProgress";
 import { useFilteredData } from "@/hooks/useFilteredData";
-import { useStoredResult, writeSearchLink, type FullSearchLink, type LinkProblem } from "@/hooks/useStoredResult";
+import {
+  readConditionAnswers,
+  useStoredResult,
+  writeConditionAnswers,
+  writeSearchLink,
+  type FullSearchLink,
+  type LinkProblem,
+} from "@/hooks/useStoredResult";
+import type { ConditionAnswers } from "@/lib/compute";
 import { SearchForm, type AreaMode } from "@/components/SearchForm";
 import { areaM2, formatKm2, type LonLat } from "@/lib/area";
 import { Button } from "@/components/ui/button";
@@ -93,6 +101,27 @@ export default function App() {
   // Above results the form folds into a line saying what was searched, and
   // opens again on request.
   const [formOpen, setFormOpen] = useState(false);
+
+  // The condition of the home, as its owner rates it: when bought and today.
+  // Not part of the search. It changes how the result is read for this one
+  // home, on the page, and so can be answered or changed with a result
+  // already showing. Kept in the link so that it shows the same figures to
+  // whoever opens it.
+  const [condition, setCondition] = useState<ConditionAnswers>(() =>
+    readConditionAnswers(window.location.search)
+  );
+  const changeCondition = useCallback((answers: ConditionAnswers) => {
+    setCondition(answers);
+    writeConditionAnswers(answers);
+  }, []);
+  // The answers are about one home, so another address starts without them.
+  const changeQuery = useCallback(
+    (address: string) => {
+      setQuery(address);
+      changeCondition({});
+    },
+    [changeCondition]
+  );
 
   // Address exclusion state
   const [excludedAddrs, setExcludedAddrs] = useState<Set<number>>(new Set());
@@ -243,10 +272,12 @@ export default function App() {
     range,
     mode,
     area,
-    onQueryChange: setQuery,
+    condition,
+    onQueryChange: changeQuery,
     onRangeChange: setRange,
     onModeChange: setMode,
     onAreaChange: setArea,
+    onConditionChange: changeCondition,
     onSearch: handleSearch,
     isLoading: isLoading || linkPending,
   };
@@ -357,6 +388,8 @@ export default function App() {
             range={Number(searched?.range ?? range)}
             area={searched?.area ?? null}
             excludedAddrs={excludedAddrs}
+            condition={condition}
+            onConditionChange={changeCondition}
             onToggleExcluded={toggleExcluded}
             onExcludeMany={excludeMany}
             onIncludeMany={includeMany}

@@ -1,7 +1,9 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { LookupResponse } from "@/lib/types";
 import type { LonLat } from "@/lib/area";
+import { computeAdjustedEstimate, type ConditionAnswers } from "@/lib/compute";
 import { MetricsRow } from "./MetricsRow";
+import { NeighbourComparison } from "./NeighbourComparison";
 import { PriceScatterChart } from "./PriceScatterChart";
 import { SqMeterLineChart } from "./SqMeterLineChart";
 import { SalesTable } from "./SalesTable";
@@ -52,6 +54,8 @@ interface DashboardLayoutProps {
   range: number;
   area: LonLat[] | null;
   excludedAddrs: Set<number>;
+  condition: ConditionAnswers;
+  onConditionChange: (value: ConditionAnswers) => void;
   onToggleExcluded: (addrIdx: number) => void;
   onExcludeMany: (addrIdxs: number[]) => void;
   onIncludeMany: (addrIdxs: number[]) => void;
@@ -65,6 +69,8 @@ export function DashboardLayout({
   range,
   area,
   excludedAddrs,
+  condition,
+  onConditionChange,
   onToggleExcluded,
   onExcludeMany,
   onIncludeMany,
@@ -87,12 +93,30 @@ export function DashboardLayout({
   // priority — so dragging never waits on the charts to re-render.
   const chartRange = useDeferredValue(timeRange);
 
+  // The estimate adjusted for the home itself. Computed here and not by the
+  // server, because it turns on answers that live on the page, and from
+  // `data`, so that it follows the exclusions as the comps estimate does.
+  const adjusted = useMemo(() => {
+    const primary = data.addresses?.[data.primary_idx];
+    if (!primary || !data.addresses || !data.sales) return null;
+    return computeAdjustedEstimate(primary, data.addresses, data.sales, data.sqmeters.global, condition);
+  }, [data, condition]);
+
   return (
     <div className="space-y-4">
       {data.warnings && data.warnings.length > 0 && (
         <WarningBanner warnings={data.warnings} />
       )}
-      <MetricsRow data={data} />
+      <MetricsRow data={data} adjusted={adjusted} />
+
+      {data.comps_estimate && (
+        <NeighbourComparison
+          estimate={adjusted}
+          typical={data.comps_estimate.value}
+          condition={condition}
+          onConditionChange={onConditionChange}
+        />
+      )}
 
       <Card>
         <CardHeader className="pb-2">

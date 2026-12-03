@@ -2,7 +2,13 @@
 
 import { afterEach, expect, it, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { readSearchLink, useStoredResult, writeSearchLink } from "./useStoredResult";
+import {
+  readConditionAnswers,
+  readSearchLink,
+  useStoredResult,
+  writeConditionAnswers,
+  writeSearchLink,
+} from "./useStoredResult";
 import type { StoredLookup } from "@/lib/types";
 import { encodePolyline } from "@/lib/area";
 
@@ -214,4 +220,27 @@ it("writes a link that reads back as the same search", () => {
   expect(params.get("r")).toBe("750");
   expect(params.get("f")).toBeNull();
   expect(params.get("a")).toBeNull();
+});
+
+// The condition answers are not part of the search, but a search rewrites the
+// whole link, and must not drop them on the way.
+it("keeps the condition answers in the link through a search", () => {
+  openAt("?q=Flensborggade%2040&r=250");
+
+  writeConditionAnswers({ then: 2, today: 4 });
+  writeSearchLink({ query: "Flensborggade 40", range: "500" }, "abc");
+
+  const params = new URLSearchParams(window.location.search);
+  expect(params.get("lookup")).toBe("abc");
+  expect(params.get("r")).toBe("500");
+  expect(readConditionAnswers(window.location.search)).toEqual({ then: 2, today: 4 });
+
+  // Taking an answer back takes it out of the link.
+  writeConditionAnswers({ today: 4 });
+  expect(new URLSearchParams(window.location.search).get("c0")).toBeNull();
+  expect(readConditionAnswers(window.location.search)).toEqual({ then: undefined, today: 4 });
+});
+
+it("ignores a condition answer the page does not offer", () => {
+  expect(readConditionAnswers("?q=x&c0=6&c1=god")).toEqual({ then: undefined, today: undefined });
 });
