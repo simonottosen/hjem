@@ -158,7 +158,10 @@ func (bc *boligaCacher) FetchSales(addrs []*Address, progress *Progress, stats *
 		// carries is left out and stays as it was. Matching keys on that string,
 		// which has no postcode, so with a Skolevej in each of two villages due
 		// at once, one Skolevej 3 would be handed the other's sales and have its
-		// own deleted. Twins of one row share an id and do not count.
+		// own deleted. Twins of one row share an id and do not count. The
+		// second key an address is matched under (Short plus its supplerende
+		// bynavn) needs no clash check of its own: it extends Short, so two
+		// addresses can only share it if they already share Short.
 		due := make(map[BoligaPropertyRequest]bool, len(tasks))
 		for _, t := range tasks {
 			due[t] = true
@@ -675,6 +678,14 @@ func matchSalesToAddrs(addrs []*Address, totalSales []BoligaSaleItem) [][]Boliga
 		z[short] = i
 		zNorm[normalizeAddr(short)] = i
 		inRadius[buildingKey(short)] = true
+		// Boliga writes an address in a place with a supplerende bynavn with
+		// that name after the unit — "Skovmose Alle 10, Hareskov", "Gammel
+		// Hareskovvej 311, 1. 1, Hareskov" — so it is a second spelling of
+		// this one unit, not a building-level fallback. Without it not one
+		// sale in Hareskov, Karlstrup or Øverød was ever matched.
+		if town := addr.SupplementaryTownName(); town != "" {
+			zNorm[normalizeAddr(short+", "+town)] = i
+		}
 	}
 
 	// Two unrelated things, counted apart because only one of them is a
