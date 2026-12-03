@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { SearchForm, type AreaMode } from "./SearchForm";
 import type { LonLat } from "@/lib/area";
+import type { ConditionAnswers } from "@/lib/compute";
 
 // The address list and the map have tests of their own; here they only need
 // to hand back an address and to be there or not.
@@ -44,16 +45,19 @@ function Harness({
   const [range, setRange] = useState("250");
   const [mode, setMode] = useState<AreaMode>(initialMode);
   const [area, setArea] = useState<LonLat[] | null>(initialArea);
+  const [condition, setCondition] = useState<ConditionAnswers>({});
   return (
     <SearchForm
       query={query}
       range={range}
       mode={mode}
       area={area}
+      condition={condition}
       onQueryChange={setQuery}
       onRangeChange={setRange}
       onModeChange={setMode}
       onAreaChange={setArea}
+      onConditionChange={setCondition}
       onSearch={vi.fn()}
       isLoading={false}
     />
@@ -136,5 +140,26 @@ it("searches a drawn area once there is one, and gives the radius back on reques
   fireEvent.click(option("Radius"));
 
   expect(radii()).not.toBeNull();
+  expect(searchButton().disabled).toBe(false);
+});
+
+// The condition questions are the owner's to answer or leave. Neither holds
+// the search back, and an answer can be taken back by pressing it again.
+it("asks for the home's condition without waiting for an answer", () => {
+  render(<Harness />);
+  const then = within(screen.getByRole("radiogroup", { name: "Da du købte den" }));
+  const today = within(screen.getByRole("radiogroup", { name: "I dag, inkl. det du har renoveret" }));
+  expect(searchButton().disabled).toBe(false);
+
+  fireEvent.click(then.getByRole("radio", { name: "Slidt" }));
+  fireEvent.click(today.getByRole("radio", { name: "God" }));
+
+  expect(then.getByRole("radio", { name: "Slidt" }).getAttribute("aria-checked")).toBe("true");
+  expect(today.getByRole("radio", { name: "God" }).getAttribute("aria-checked")).toBe("true");
+  expect(today.getByRole("radio", { name: "Slidt" }).getAttribute("aria-checked")).toBe("false");
+
+  fireEvent.click(then.getByRole("radio", { name: "Slidt" }));
+
+  expect(then.getByRole("radio", { name: "Slidt" }).getAttribute("aria-checked")).toBe("false");
   expect(searchButton().disabled).toBe(false);
 });

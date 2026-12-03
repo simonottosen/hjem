@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { StoredLookup } from "@/lib/types";
 import { fetchStoredResult } from "@/lib/api";
 import { checkArea, decodePolyline, encodePolyline, type LonLat } from "@/lib/area";
+import type { ConditionAnswers } from "@/lib/compute";
 
 // A search as a link carries it. The radius is optional: a link typed or
 // pasted by hand with only an address still works, on the form's default. An
@@ -34,6 +35,32 @@ function drawnArea(value: string | null): LonLat[] | undefined {
   return ring && checkArea(ring) === null ? ring : undefined;
 }
 
+// The condition answers ride along in the link as c0 (when bought) and c1
+// (today), each 1 to 5, so that a link shows the figures its sender saw. They
+// are not part of the search: they change no lookup, and can be changed on a
+// result without a new one.
+function conditionAnswer(value: string | null): number | undefined {
+  return value !== null && /^[1-5]$/.test(value) ? Number(value) : undefined;
+}
+
+export function readConditionAnswers(search: string): ConditionAnswers {
+  const params = new URLSearchParams(search);
+  return { then: conditionAnswer(params.get("c0")), today: conditionAnswer(params.get("c1")) };
+}
+
+function setConditionAnswers(params: URLSearchParams, answers: ConditionAnswers) {
+  if (answers.then) params.set("c0", String(answers.then));
+  if (answers.today) params.set("c1", String(answers.today));
+}
+
+export function writeConditionAnswers(answers: ConditionAnswers) {
+  const params = new URLSearchParams(window.location.search);
+  params.delete("c0");
+  params.delete("c1");
+  setConditionAnswers(params, answers);
+  window.history.replaceState(null, "", `?${params}`);
+}
+
 export function readSearchLink(search: string): {
   lookupId: string | null;
   link: SearchLink | null;
@@ -61,6 +88,8 @@ export function writeSearchLink(link: FullSearchLink, resultId?: string) {
   params.set("q", link.query);
   if (link.area) params.set("a", encodePolyline(link.area));
   else params.set("r", link.range);
+  // Kept from the address bar, which writeConditionAnswers keeps current.
+  setConditionAnswers(params, readConditionAnswers(window.location.search));
   window.history.replaceState(null, "", `?${params}`);
 }
 

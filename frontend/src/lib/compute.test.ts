@@ -4,7 +4,13 @@
 // gets two valuations depending on which one the UI happens to show.
 
 import { expect, it } from "vitest";
-import { computeCompsEstimate } from "./compute";
+import {
+  adjustedPremium,
+  computeAdjustedEstimate,
+  computeCompsBenchmark,
+  computeCompsEstimate,
+  shareBelow,
+} from "./compute";
 import type { Address, Sale } from "./types";
 
 const ORIGIN_LAT = 55.6761; // Copenhagen
@@ -57,4 +63,99 @@ it("weights comps by true distance, not by one stretched along a single axis", (
   expect(est).not.toBeNull();
   expect(est!.sqm_price).toBeGreaterThan(39600);
   expect(est!.sqm_price).toBeLessThan(40400);
+});
+
+// The mirror of TestCompsBenchmarkAsOfAPastDate.
+it("prices the neighbours as of a past date, from the sales nearest it", () => {
+  const addresses = [0, 1, 2, 3, 4].map((i) => at(ORIGIN_LAT + i * 10 * METRE, ORIGIN_LON));
+  const sold = (addr_idx: number, amount: number, year: number): Sale => ({
+    ...sale(addr_idx, amount),
+    when: `${year}-06-01T00:00:00Z`,
+  });
+  // Each sold at exactly its year's mean, so adjusted to any year every comp
+  // is worth that year's mean and the benchmark has no spread.
+  const sales = [
+    sold(1, 2_000_000, 2014), sold(2, 2_000_000, 2014),
+    sold(3, 4_000_000, 2024), sold(4, 4_000_000, 2024),
+  ];
+  const globalStats = {
+    "2014-01-01T00:00:00Z": { mean: 20000, std: 0, n: 2 },
+    "2024-01-01T00:00:00Z": { mean: 40000, std: 0, n: 2 },
+  };
+
+  const then = computeCompsBenchmark(addresses[0], addresses, sales, globalStats, Date.UTC(2014, 8, 1));
+
+  expect(then).not.toBeNull();
+  expect(then!.sqmPrice).toBeCloseTo(20000, 0);
+  expect(then!.logSpread).toBeLessThan(1e-9);
+  expect(then!.comps[0].weight).toBeGreaterThan(10 * then!.comps[3].weight);
+  expect(shareBelow(then!, 20001)).toBeCloseTo(1);
+  expect(shareBelow(then!, 20000)).toBe(0);
+});
+
+// The numbers TestAdjustedPremium in comps_test.go asserts too.
+it("keeps three tenths of the gap at purchase, less the condition then, plus the condition today", () => {
+  const spread = 0.2;
+  const gap = Math.log(0.82); // bought 18 % under the neighbours
+
+  expect(adjustedPremium(spread, gap)).toBeCloseTo(-0.0595, 3);
+  expect(adjustedPremium(spread, gap, 2, 4)).toBeCloseTo(0.0524, 3);
+  expect(adjustedPremium(spread, gap, 2, 2)).toBeCloseTo(-0.1198, 3);
+  expect(adjustedPremium(spread, null, undefined, 4)).toBeCloseTo(0.0861, 3);
+  expect(adjustedPremium(spread, null, 3)).toBe(0);
+  expect(adjustedPremium(spread, -2)).toBeCloseTo(-0.15);
+  expect(adjustedPremium(0.01, null, undefined, 5)).toBeCloseTo(1.755 * 0.5 * 0.08);
+  expect(adjustedPremium(0.9, null, undefined, 5)).toBeCloseTo(1.755 * 0.5 * 0.25);
+});
+
+// A home bought 18 % under neighbours that all sold at 40,000 kr/m², now and
+// then. With no spread among them the condition steps are at their lower
+// limit, 0.08.
+function boughtCheap() {
+  const addresses = [0, 1, 2, 3, 4].map((i) => at(ORIGIN_LAT + i * 10 * METRE, ORIGIN_LON));
+  const sales = [
+    sale(0, 3_280_000),
+    sale(1, 4_000_000), sale(2, 4_000_000), sale(3, 4_000_000), sale(4, 4_000_000),
+  ];
+  const globalStats = { "2024-01-01T00:00:00Z": { mean: 40000, std: 0, n: 5 } };
+  return { addresses, sales, globalStats };
+}
+
+it("blends the neighbours and the home's own purchase when nothing is answered", () => {
+  const { addresses, sales, globalStats } = boughtCheap();
+
+  const est = computeAdjustedEstimate(addresses[0], addresses, sales, globalStats, {});
+
+  expect(est!.typical).toBe(4_000_000);
+  expect(est!.purchase!.typical).toBe(4_000_000);
+  expect(est!.purchase!.gap).toBeCloseTo(Math.log(0.82));
+  expect(est!.purchase!.shareBelow).toBe(0);
+  // Three tenths of the gap in log terms: 4,000,000 × 0.82^0.3.
+  expect(est!.value).toBe(Math.round(4_000_000 * Math.pow(0.82, 0.3)));
+  expect(est!.shareBelow).toBe(0);
+});
+
+it("moves the estimate by the two condition answers", () => {
+  const { addresses, sales, globalStats } = boughtCheap();
+
+  const est = computeAdjustedEstimate(addresses[0], addresses, sales, globalStats, { then: 2, today: 4 });
+
+  const step = 0.861 * 0.5 * 0.08;
+  expect(est!.conditionThen).toBeCloseTo(-step);
+  expect(est!.conditionToday).toBeCloseTo(step);
+  expect(est!.kept).toBeCloseTo(0.3 * (Math.log(0.82) + step));
+  expect(est!.premium).toBeCloseTo(est!.kept + est!.conditionToday);
+  expect(est!.value).toBe(Math.round(4_000_000 * Math.exp(est!.premium)));
+});
+
+it("adjusts a home with no sale of its own only once its condition today is answered", () => {
+  const { addresses, sales, globalStats } = boughtCheap();
+  const neighbours = sales.slice(1);
+
+  expect(computeAdjustedEstimate(addresses[0], addresses, neighbours, globalStats, { then: 2 })).toBeNull();
+
+  const est = computeAdjustedEstimate(addresses[0], addresses, neighbours, globalStats, { then: 2, today: 5 });
+  expect(est!.purchase).toBeNull();
+  expect(est!.premium).toBeCloseTo(1.755 * 0.5 * 0.08);
+  expect(est!.shareBelow).toBeCloseTo(1);
 });

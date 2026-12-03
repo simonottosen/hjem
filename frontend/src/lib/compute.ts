@@ -130,20 +130,6 @@ export function haversineKm(
   return R * c;
 }
 
-function latestMean(
-  globalStats: Record<string, Aggregation>
-): number {
-  let latest = "";
-  let mean = 0;
-  for (const [dateStr, agg] of Object.entries(globalStats)) {
-    if (dateStr > latest && agg.mean > 0) {
-      latest = dateStr;
-      mean = agg.mean;
-    }
-  }
-  return mean;
-}
-
 function closestYearMean(
   globalStats: Record<string, Aggregation>,
   targetYear: number
@@ -167,21 +153,84 @@ export function computeCompsEstimate(
   sales: Sale[],
   globalStats: Record<string, Aggregation>
 ): CompsEstimate | null {
+  const b = computeCompsBenchmark(primary, addresses, sales, globalStats, Date.now());
+  if (!b) return null;
+
+  const primarySize = primary.building_size;
+  const value = Math.round(b.sqmPrice * primarySize);
+  const low = Math.max(0, Math.round((b.sqmPrice - b.std) * primarySize));
+  const high = Math.round((b.sqmPrice + b.std) * primarySize);
+
+  const nComps = b.comps.length;
+  const rangePct = (high - low) / value;
+
+  let confidence: "high" | "medium" | "low" = "low";
+  if (nComps >= 15 && b.totalWeight > 3.0 && rangePct < 0.3) {
+    confidence = "high";
+  } else if (nComps >= 8 && b.totalWeight > 1.5 && rangePct < 0.5) {
+    confidence = "medium";
+  }
+
+  return {
+    value,
+    sqm_price: Math.round(b.sqmPrice),
+    low,
+    high,
+    confidence,
+    num_comps: nComps,
+  };
+}
+
+interface Candidate {
+  adjustedSqmPrice: number;
+  weight: number;
+}
+
+// What the comparable neighbours sold for per m² as of a date: the comps
+// estimate before it is multiplied by the home's size. Mirrors CompsBenchmark
+// in comps.go.
+export interface CompsBenchmark {
+  sqmPrice: number;
+  // The weighted standard deviation of the comps' log prices: how far, in
+  // relative terms, one comparable home typically sells from the next.
+  logSpread: number;
+  std: number;
+  totalWeight: number;
+  comps: Candidate[];
+}
+
+// The weighted share of the comps that sold for less per m² than sqmPrice.
+export function shareBelow(b: CompsBenchmark, sqmPrice: number): number {
+  let below = 0;
+  for (const c of b.comps) {
+    if (c.adjustedSqmPrice < sqmPrice) below += c.weight;
+  }
+  return below / b.totalWeight;
+}
+
+// The comparable sales analysis as of asOf (milliseconds). Today's estimate is
+// the case asOf = now. For an earlier date it answers what the neighbours were
+// selling for when the home itself was sold: prices are adjusted to that
+// year's level instead of the latest, and a sale counts for less the further
+// it lies from the date on either side. Mirrors ComputeCompsBenchmark.
+export function computeCompsBenchmark(
+  primary: Address,
+  addresses: Address[],
+  sales: Sale[],
+  globalStats: Record<string, Aggregation>,
+  asOf: number
+): CompsBenchmark | null {
   if (!primary || primary.building_size === 0) return null;
 
-  const lm = latestMean(globalStats);
-  if (lm === 0) return null;
+  // The price level to adjust to: the mean of asOf's year, or of the closest
+  // priced year. For asOf = now that is the latest one.
+  const targetMean = closestYearMean(globalStats, new Date(asOf).getFullYear());
+  if (targetMean === 0) return null;
 
-  const now = Date.now();
   const primarySize = primary.building_size;
   const primaryRooms = primary.rooms;
   const primaryBuildYear = primary.built_year;
   const [primaryLat, primaryLon] = addrLatLon(primary);
-
-  interface Candidate {
-    adjustedSqmPrice: number;
-    weight: number;
-  }
 
   const candidates: Candidate[] = [];
 
@@ -203,12 +252,12 @@ export function computeCompsEstimate(
       saleYearMean = closestYearMean(globalStats, saleYear);
       if (saleYearMean <= 0) continue;
     }
-    const adjusted = sqmPrice * (lm / saleYearMean);
+    const adjusted = sqmPrice * (targetMean / saleYearMean);
 
     // Weights
-    const yearsAgo =
-      (now - new Date(s.when).getTime()) / (1000 * 60 * 60 * 24 * 365.25);
-    const wTime = Math.exp(-TIME_LAMBDA * yearsAgo);
+    const yearsAway =
+      Math.abs(asOf - new Date(s.when).getTime()) / (1000 * 60 * 60 * 24 * 365.25);
+    const wTime = Math.exp(-TIME_LAMBDA * yearsAway);
 
     const sizeDiffPct = (size - primarySize) / primarySize;
     const wSize = gaussian(sizeDiffPct, SIZE_SIGMA);
@@ -258,26 +307,159 @@ export function computeCompsEstimate(
   }
   const wStd = Math.sqrt(sumWVar / sumW);
 
-  const value = Math.round(estSqm * primarySize);
-  const low = Math.max(0, Math.round((estSqm - wStd) * primarySize));
-  const high = Math.round((estSqm + wStd) * primarySize);
-
-  const nComps = top.length;
-  const rangePct = (high - low) / value;
-
-  let confidence: "high" | "medium" | "low" = "low";
-  if (nComps >= 15 && sumW > 3.0 && rangePct < 0.3) {
-    confidence = "high";
-  } else if (nComps >= 8 && sumW > 1.5 && rangePct < 0.5) {
-    confidence = "medium";
+  // The same spread in log terms, around the log of the mean.
+  let sumWLogVar = 0;
+  for (const c of top) {
+    const diff = Math.log(c.adjustedSqmPrice / estSqm);
+    sumWLogVar += c.weight * diff * diff;
   }
 
   return {
-    value,
-    sqm_price: Math.round(estSqm),
-    low,
-    high,
-    confidence,
-    num_comps: nComps,
+    sqmPrice: estSqm,
+    logSpread: Math.sqrt(sumWLogVar / sumW),
+    std: wStd,
+    totalWeight: sumW,
+    comps: top,
+  };
+}
+
+// --- The estimate adjusted for the home itself (port of AdjustedPremium in comps.go) ---
+//
+// The comps estimate says what the neighbours sell for and nothing about this
+// home; indexing the home's own purchase price assumes the gap it had to its
+// neighbours that day is permanent. Part of a gap is what the home is (where
+// it lies, its plot, its layout) and stays. Part is the condition it was in,
+// which the owner can change. Part is the luck of one deal, which does not
+// come back. So the gap at purchase is first relieved of what the condition
+// then explains, what is left is kept at OWN_GAP_WEIGHT, and the condition
+// today is added on top. The constants and their sources are in comps.go.
+
+export const OWN_GAP_WEIGHT = 0.3;
+const CONDITION_WEIGHT = 0.5;
+const MIN_SPREAD = 0.08;
+const MAX_SPREAD = 0.25;
+const MAX_OWN_GAP = 0.5;
+// The five answers as places among the homes sold in the area: the worst
+// tenth, the next fifth, the middle two fifths, the next fifth, the best
+// tenth. Index 0 is no answer.
+const CONDITION_Z = [0, -1.755, -0.861, 0, 0.861, 1.755];
+
+// The condition of the home when it was bought and today, each 1 (worst) to 5
+// (best) among the homes in the area, or absent when not answered.
+export interface ConditionAnswers {
+  then?: number;
+  today?: number;
+}
+
+export function conditionStep(answer: number | undefined, spread: number): number {
+  if (!answer || answer < 1 || answer > 5) return 0;
+  return CONDITION_Z[answer] * CONDITION_WEIGHT * Math.max(MIN_SPREAD, Math.min(MAX_SPREAD, spread));
+}
+
+// The home's premium over today's benchmark, in log price. ownGap is its gap
+// to the benchmark on the day it was bought, or null when it has no sale.
+export function adjustedPremium(
+  spread: number,
+  ownGap: number | null,
+  then?: number,
+  today?: number
+): number {
+  let premium = conditionStep(today, spread);
+  if (ownGap !== null) {
+    const gap = Math.max(-MAX_OWN_GAP, Math.min(MAX_OWN_GAP, ownGap));
+    premium += OWN_GAP_WEIGHT * (gap - conditionStep(then, spread));
+  }
+  return premium;
+}
+
+export interface AdjustedEstimate {
+  value: number;
+  low: number;
+  high: number;
+  // What the comparable neighbours alone say the home is worth today.
+  typical: number;
+  // The home's premium over that, and the three parts it is the sum of, all
+  // in log price: what is kept of the gap at purchase, less what the
+  // condition then explained of it, plus the condition today.
+  premium: number;
+  kept: number;
+  conditionThen: number;
+  conditionToday: number;
+  // The weighted share of the comparable neighbours priced below the home.
+  shareBelow: number;
+  // The home's own sale against the neighbours of that day, when it has one.
+  purchase: {
+    when: string;
+    amount: number;
+    typical: number;
+    gap: number;
+    // The gap was larger than is believed and counted as the bound.
+    capped: boolean;
+    shareBelow: number;
+  } | null;
+}
+
+// Null when there is nothing to adjust by: no sale of the home to hold
+// against its neighbours and no answer about its condition today.
+export function computeAdjustedEstimate(
+  primary: Address,
+  addresses: Address[],
+  sales: Sale[],
+  globalStats: Record<string, Aggregation>,
+  answers: ConditionAnswers,
+  now: number = Date.now()
+): AdjustedEstimate | null {
+  const today = computeCompsBenchmark(primary, addresses, sales, globalStats, now);
+  if (!today) return null;
+  const size = primary.building_size;
+
+  // The home's latest sale. The street list carries one per home, so this is
+  // the purchase of whoever owns it now.
+  let own: Sale | null = null;
+  for (const s of sales) {
+    if (s.addr_idx !== 0 || s.amount <= 0) continue;
+    if (!own || new Date(s.when).getTime() > new Date(own.when).getTime()) own = s;
+  }
+
+  let purchase: AdjustedEstimate["purchase"] = null;
+  if (own) {
+    const then = computeCompsBenchmark(primary, addresses, sales, globalStats, new Date(own.when).getTime());
+    if (then) {
+      const ownSize = own.sq_meters > 0 ? own.sq_meters : size;
+      const sqmPrice = own.amount / ownSize;
+      const gap = Math.log(sqmPrice / then.sqmPrice);
+      purchase = {
+        when: own.when,
+        amount: own.amount,
+        typical: Math.round(then.sqmPrice * ownSize),
+        gap: Math.max(-MAX_OWN_GAP, Math.min(MAX_OWN_GAP, gap)),
+        capped: Math.abs(gap) > MAX_OWN_GAP,
+        shareBelow: shareBelow(then, sqmPrice),
+      };
+    }
+  }
+  if (!purchase && !answers.today) return null;
+
+  const spread = today.logSpread;
+  const conditionThen = purchase ? conditionStep(answers.then, spread) : 0;
+  const conditionToday = conditionStep(answers.today, spread);
+  const premium = adjustedPremium(spread, purchase ? purchase.gap : null, answers.then, answers.today);
+  const sqmPrice = today.sqmPrice * Math.exp(premium);
+
+  // Knowing what the home sold for narrows the band, but only by what that
+  // sale predicts: a weight of one half leaves 87 % of it.
+  const band = spread * (purchase ? Math.sqrt(1 - OWN_GAP_WEIGHT * OWN_GAP_WEIGHT) : 1);
+
+  return {
+    value: Math.round(sqmPrice * size),
+    low: Math.round(sqmPrice * Math.exp(-band) * size),
+    high: Math.round(sqmPrice * Math.exp(band) * size),
+    typical: Math.round(today.sqmPrice * size),
+    premium,
+    kept: premium - conditionToday,
+    conditionThen,
+    conditionToday,
+    shareBelow: shareBelow(today, sqmPrice),
+    purchase,
   };
 }

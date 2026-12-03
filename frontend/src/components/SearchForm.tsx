@@ -3,8 +3,10 @@ import { CircleDot, MapPin, PenLine, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { areaM2, formatKm2, type LonLat } from "@/lib/area";
 import { RANGES } from "@/hooks/useStoredResult";
+import type { ConditionAnswers } from "@/lib/compute";
 import { AddressCombobox } from "./AddressCombobox";
 import { AreaPicker } from "./AreaPicker";
+import { ConditionPicker } from "./ConditionPicker";
 import { Button } from "@/components/ui/button";
 
 // How the area around the address is chosen: a circle of the radius picked
@@ -17,10 +19,12 @@ interface SearchFormProps {
   range: string;
   mode: AreaMode;
   area: LonLat[] | null;
+  condition: ConditionAnswers;
   onQueryChange: (value: string) => void;
   onRangeChange: (value: string) => void;
   onModeChange: (value: AreaMode) => void;
   onAreaChange: (value: LonLat[] | null) => void;
+  onConditionChange: (value: ConditionAnswers) => void;
   onSearch: () => void;
   isLoading: boolean;
 }
@@ -54,17 +58,22 @@ const MODES: { mode: AreaMode; title: string; text: string; icon: ReactNode }[] 
   },
 ];
 
-// The search in three steps, each shown once the one before is done: pick the
-// address from the list, choose the area around it, search.
+// The search in steps, each shown once the one before is done: pick the
+// address from the list, choose the area around it, say what condition the
+// home is in, search. The last question is the owner's to answer and is never
+// waited for: it changes no part of the lookup, only how the result is read
+// for this one home.
 export function SearchForm({
   query,
   range,
   mode,
   area,
+  condition,
   onQueryChange,
   onRangeChange,
   onModeChange,
   onAreaChange,
+  onConditionChange,
   onSearch,
   isLoading,
 }: SearchFormProps) {
@@ -176,6 +185,26 @@ export function SearchForm({
               </p>
             </div>
           )}
+        </Step>
+      )}
+
+      {picked && (
+        <Step n={3} title="Boligens stand (valgfrit)">
+          <p className="text-sm text-muted-foreground">
+            Er det din egen bolig, kan estimatet justeres for dens stand, sammenlignet med andre boliger i området.
+          </p>
+          <ConditionPicker
+            label="Da du købte den"
+            value={condition.then}
+            onChange={(then) => onConditionChange({ ...condition, then })}
+            disabled={isLoading}
+          />
+          <ConditionPicker
+            label="I dag, inkl. det du har renoveret"
+            value={condition.today}
+            onChange={(today) => onConditionChange({ ...condition, today })}
+            disabled={isLoading}
+          />
         </Step>
       )}
 

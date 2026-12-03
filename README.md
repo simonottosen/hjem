@@ -315,6 +315,31 @@ Year-over-year projections are generated for properties with prior sales by appl
 
 Dingeo aggregates valuations from multiple external models including the Danish tax authority (Skat), Realkredit Danmark, Geomatics AVM, and Vertex AI. Hjem fetches the mean and individual model values for the primary address. This estimate is optional and requires FlareSolverr (see [Environment Variables](#environment-variables)).
 
+### Adjusted for the home itself
+
+The comps estimate says what the neighbours sell for and nothing about the searched home. The indexed purchase price ("Simpel m²-pris") says the opposite: that the gap the home had to its neighbours on the day it was bought is permanent. "Justeret for din bolig" lies between the two, and takes two optional answers about the home's condition (1 "Dårlig" to 5 "Som ny"), at purchase and today.
+
+Everything is in log price per m²:
+
+```
+gap      = ln(paid per m² / comps estimate as of the purchase date)     bounded to ±0.5
+step(c)  = z(c) · 0.5 · spread         z = −1.755, −0.861, 0, +0.861, +1.755
+premium  = step(today) + 0.3 · (gap − step(then))
+value    = comps estimate today · exp(premium) · m²
+```
+
+- The comps estimate as of a past date is the same calculation with every weight and index taken from that date (`ComputeCompsBenchmark`).
+- `spread` is the weighted log spread of the comparables, held between 0.08 and 0.25. A condition answer is read as a place among the homes sold in the area (worst tenth, next fifth, middle two fifths, next fifth, best tenth), so a step is smaller where the neighbours' prices lie close together.
+- With no answers the value is the comps estimate moved 30 % of the way, in log terms, towards the indexed purchase price. With no ordinary sale of the home on record, only today's condition counts, and the line appears once it is answered.
+- The range is the comps' spread, narrowed by `√(1 − 0.3²)` when a purchase is known.
+
+The answers are kept in the link as `c0` and `c1` and change no lookup, so they can be changed with the result showing. The card "Din bolig mod naboerne" shows how the figure is made.
+
+Where the two constants come from:
+
+- **0.3** is measured. `go run ./cmd/repeat-sales -db <copy of the database> -cache <file>` fetches the full sale history of a sample of homes from Boliga, and for every home sold twice regresses its gap at the later sale on its gap at the earlier one. On 871 pairs from 283 homes (flats on Vesterbro, houses in Hvidovre, December 2026) the slope is 0.47 over all pairs and 0.31 ± 0.05 where the later sale is from 2010 on. It is not sharp: by the period of the later sale it is 0.62, 0.03 and 0.18 (2010–14, 2015–19, 2020 on), and any weight from 0 to 0.3 predicts the later price about equally well. The indexed purchase price alone (weight 1) is clearly worse. The houses in the sample (51 pairs) show no persistence at all.
+- **0.5**, the share of the spread that is condition, is an assumption. No register records condition, and homes BBR lists as rebuilt between two sales sold no higher the second time than the rest. At the widest spread the outermost answers are worth about a fifth either way, which is where hedonic studies of renovated Danish homes end.
+
 ## Data Sources and Limitations
 
 ### Data sources

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { LookupResponse } from "@/lib/types";
+import type { AdjustedEstimate } from "@/lib/compute";
 import { formatDKK, formatDate, formatPct } from "@/lib/formatting";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,9 @@ import { Home, Landmark, BarChart3, ArrowUpRight, ArrowDownRight, Info, AlertTri
 
 interface MetricsRowProps {
   data: LookupResponse;
+  // The estimate adjusted for the home itself, when there is something to
+  // adjust by.
+  adjusted?: AdjustedEstimate | null;
 }
 
 function InfoTip({ text }: { text: string }) {
@@ -44,7 +48,7 @@ function PctBadge({ pct }: { pct: number }) {
   );
 }
 
-export function MetricsRow({ data }: MetricsRowProps) {
+export function MetricsRow({ data, adjusted }: MetricsRowProps) {
   const addrs = data.addresses ?? [];
   const sales = data.sales ?? [];
   const primary = addrs[data.primary_idx];
@@ -117,6 +121,11 @@ export function MetricsRow({ data }: MetricsRowProps) {
     if (!comps || !lastSale || lastSale.amount === 0) return null;
     return ((comps.value - lastSale.amount) / lastSale.amount) * 100;
   }, [comps, lastSale]);
+
+  const adjustedPctChange = useMemo(() => {
+    if (!adjusted || !lastSale || lastSale.amount === 0) return null;
+    return ((adjusted.value - lastSale.amount) / lastSale.amount) * 100;
+  }, [adjusted, lastSale]);
 
   const simplePctChange = useMemo(() => {
     if (!sqmProjectedValue || !lastSale || lastSale.amount === 0) return null;
@@ -229,7 +238,7 @@ export function MetricsRow({ data }: MetricsRowProps) {
             </div>
 
             {/* Secondary estimates: collapsible on mobile, always visible on sm+ */}
-            {(sqmProjectedValue || hasValuation || valuationUnavailable) && (
+            {(adjusted || sqmProjectedValue || hasValuation || valuationUnavailable) && (
               <>
                 {/* Toggle button — mobile only */}
                 <button
@@ -243,6 +252,25 @@ export function MetricsRow({ data }: MetricsRowProps) {
 
                 <div className={`mt-3 pt-3 border-t space-y-2.5 ${showSecondaryEstimates ? "" : "hidden"} sm:block`}>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Adjusted for the home itself */}
+                    {adjusted && (
+                      <div>
+                        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium inline-flex items-center gap-1">
+                          Justeret for din bolig
+                          <InfoTip text="Sammenlignelige salg, justeret for hvad boligen selv blev solgt for i forhold til naboerne dengang og for den stand, du har angivet. Se 'Din bolig mod naboerne' nedenfor." />
+                        </p>
+                        <div className="flex items-baseline gap-2">
+                          <p className="text-base font-semibold">
+                            ~{formatDKK(adjusted.value)}
+                          </p>
+                          {adjustedPctChange != null && <PctBadge pct={adjustedPctChange} />}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {formatDKK(adjusted.low)}–{formatDKK(adjusted.high)}
+                        </p>
+                      </div>
+                    )}
+
                     {/* Simple m² estimate */}
                     {sqmProjectedValue && (
                       <div>

@@ -67,7 +67,7 @@ docker run -p 8080:8080 hjem
 - `dawa.go` — the `Address` model plus `dawaCacher` (the URL-keyed, 365-day address query cache shared by `AVFuzzySearch` and `DARNearbySearch`; failed *and* empty results are deliberately not cached). No DAWA client remains — the service shut down 1 Oct 2026 and only the `Dawa*` names are legacy
 - `bbr.go` — BBR property types for addresses no Boliga sale has typed: one batched `BBR_Enhed` query by DAR address id, unit usage code (`enh020`) mapped to Boliga's four kinds, stored on the address for a year. `Address.PropertyKind()` prefers Boliga's type, and the comps filter compares that
 - `dingeo.go` — Dingeo + FlareSolverr valuation scraper
-- `comps.go` — Gaussian-weighted comparable sales estimation
+- `comps.go` — Gaussian-weighted comparable sales estimation. `ComputeCompsBenchmark` is the same estimate as of any date, and `AdjustedPremium` the adjustment for the home itself: `step(today) + OwnGapWeight · (gap at purchase − step(then))` in log price per m², where a condition step is `conditionZ · conditionWeight · the comps' log spread` (held to 0.08–0.25). `OwnGapWeight` (0.3) is measured by `cmd/repeat-sales`, whose report is quoted in the comment; `conditionWeight` (0.5) is an assumption, because no register records condition. The lookup response carries none of this: the page computes it
 - `math.go` — IQR outlier filtering, year-over-year stats
 - `models.go` — `Config` and the `Store` address streamer (the `Address` model is in `dawa.go`, `Sale` in `boliga.go`)
 - `progress.go` — Async progress tracking struct
@@ -78,16 +78,19 @@ docker run -p 8080:8080 hjem
 - `interpret_parse.go` — the text filter's reading: the questions to the model, the sentence parsed in code (matched in a folded æ→ae/ø→oe/å→aa form, because Go's `\b` is ASCII), `findStreets`, `matchedBy`, and the Danish "Forstået som" summary. `property_kind` on each response address is what it filters types by
 - `health.go` — `/api/health` + Prometheus `/metrics`
 - `app/main.go` — Entry point: flags, DB init, server start
+- `cmd/repeat-sales` — hand-run measurement of `OwnGapWeight`: fetches full sale histories from Boliga's per-home record (the street lists hold only each home's latest sale; the record endpoint allows about 6 requests a minute, hence the 9 s pacing and the `-cache` file), replays the comps benchmark as of both sales of every home sold twice, and reports the slope of the later gap on the earlier. `-n 0` analyses the cache without fetching
 
 ### Frontend files
 - `src/App.tsx` — Root state: search params, progress polling, result
 - `src/hooks/useSearch.ts` — POST /api/lookup
 - `src/hooks/useProgress.ts` — Poll /api/progress, parse result
-- `src/hooks/useStoredResult.ts` — Read/write the `?lookup=&q=&r=` (or `a=`) link; on load, render a stored result, or start the linked search when the result has expired. A failed fetch (network, 5xx) is reported rather than treated as expired: the page offers to try again and fills in, but does not run, the linked search. An expired link with no `q=` says so
+- `src/hooks/useStoredResult.ts` — Read/write the `?lookup=&q=&r=` (or `a=`) link, plus the two condition answers as `c0`/`c1` (1–5), which a new search link carries over; on load, render a stored result, or start the linked search when the result has expired. A failed fetch (network, 5xx) is reported rather than treated as expired: the page offers to try again and fills in, but does not run, the linked search. An expired link with no `q=` says so
 - `src/hooks/useFilteredData.ts` — Client-side exclusion filtering
-- `src/lib/compute.ts` — Client-side comps, sqm stats, projections
+- `src/lib/compute.ts` — Client-side comps, sqm stats, projections, and `computeAdjustedEstimate` (the port of `AdjustedPremium`; `comps_test.go` and `compute.test.ts` assert the same numbers, and the constants must be changed in both)
 - `src/lib/api.ts` — fetch() wrappers
-- `src/components/SearchForm.tsx` — The search in steps: pick the address, choose radius or drawn area, search
+- `src/components/SearchForm.tsx` — The search in steps: pick the address, choose radius or drawn area, optionally say what condition the home was in when bought and is in today, search
+- `src/components/ConditionPicker.tsx` — One condition question as five pills (Dårlig … Som ny); pressing the picked answer again clears it
+- `src/components/NeighbourComparison.tsx` — The card "Din bolig mod naboerne": the home against its comparable neighbours at purchase and today, the two questions again (they change no lookup), and how "Justeret for din bolig" in the estimates card is made
 - `src/components/SentenceFilter.tsx` — The text filter box (beta) in the sales card; what it removes is added to the exclusions, and what "Medtag … igen" names is taken out of them
 - `src/components/AddressCombobox.tsx` — The live address list (debounced `/api/suggest`, keyboard and ARIA combobox); a building opens to its units
 - `src/components/ui/` — Radix UI primitives (tabs, card, button, etc.)
