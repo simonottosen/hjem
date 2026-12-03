@@ -6,6 +6,7 @@ interface SentenceFilterProps {
   resultId: string;
   excludedCount: number;
   onExclude: (addrIdxs: number[]) => void;
+  onInclude: (addrIdxs: number[]) => void;
   onClear: () => void;
 }
 
@@ -17,14 +18,20 @@ function removedText(n: number): string {
   return n === 1 ? "1 bolig fjernet." : `${n} boliger fjernet.`;
 }
 
+function includedText(n: number): string {
+  if (n === 0) return "Ingen boliger medtaget igen.";
+  return n === 1 ? "1 bolig medtaget igen." : `${n} boliger medtaget igen.`;
+}
+
 // Remove addresses from the comparison by writing what to remove, rather than
 // ticking them off one by one. The server reads the sentence (with an AI
 // model for the words, and plain code for the numbers) and answers with the
 // addresses it removes and how it understood the sentence, which is shown so
 // a misreading is seen before the numbers it changes are trusted. What it
 // removes is added to what is already excluded, and can be undone like any
-// other exclusion.
-export function SentenceFilter({ resultId, excludedCount, onExclude, onClear }: SentenceFilterProps) {
+// other exclusion; a sentence such as "Medtag Saxogade igen" answers with
+// addresses to put back instead.
+export function SentenceFilter({ resultId, excludedCount, onExclude, onInclude, onClear }: SentenceFilterProps) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -66,8 +73,13 @@ export function SentenceFilter({ resultId, excludedCount, onExclude, onClear }: 
     try {
       const reply = await interpretFilter(resultId, sentence, ctrl.signal);
       if (ctrl.signal.aborted) return;
-      onExclude(reply.exclude);
-      setStatus({ ok: true, text: `Forstået som: ${reply.understood}. ${removedText(reply.exclude.length)}` });
+      if (reply.include) {
+        onInclude(reply.include);
+        setStatus({ ok: true, text: `Forstået som: ${reply.understood}. ${includedText(reply.include.length)}` });
+      } else {
+        onExclude(reply.exclude);
+        setStatus({ ok: true, text: `Forstået som: ${reply.understood}. ${removedText(reply.exclude.length)}` });
+      }
     } catch (err) {
       if (ctrl.signal.aborted) return;
       setStatus({ ok: false, text: err instanceof Error ? err.message : "Noget gik galt. Prøv igen." });

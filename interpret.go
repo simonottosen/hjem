@@ -128,7 +128,11 @@ func (b *interpretBudget) pause(d time.Duration) {
 }
 
 type interpretReply struct {
-	Exclude    []int  `json:"exclude"`
+	Exclude []int `json:"exclude"`
+	// Include is what "Medtag … igen" puts back; then Exclude is empty. Null
+	// for any other sentence, and [] (not null) when such a sentence matches
+	// nothing, so the page can tell the two apart; hence no omitempty.
+	Include    []int  `json:"include"`
 	Understood string `json:"understood"`
 }
 
@@ -354,17 +358,19 @@ func (s *server) handleInterpret() http.HandlerFunc {
 		}
 
 		flt := interpretText(text, answers, cands)
-		reply := interpretReply{
-			Exclude:    removedBy(addrs, result.PrimaryIndex, flt),
-			Understood: describeFilter(flt),
+		reply := interpretReply{Exclude: []int{}, Understood: describeFilter(flt)}
+		if matched := matchedBy(addrs, result.PrimaryIndex, flt); flt.mode == "medtag" || flt.mode == "medtag_alt" {
+			reply.Include = matched
+		} else {
+			reply.Exclude = matched
 		}
 		ti.cache.put(cacheKey, reply)
 		s.stats.RecordInterpret("ok", usage.InputTokens, usage.OutputTokens)
 		// The sentence is logged because it is what a misreading is
 		// debugged from; the id is cut to its prefix, as everywhere, since
 		// the full one opens the result.
-		log.Printf("Text filter %s: %q → %s; %d removed, %d+%d tokens, %s",
-			shortLookupID(req.ResultID), text, flt.mode, len(reply.Exclude),
+		log.Printf("Text filter %s: %q → %s; %d matched, %d+%d tokens, %s",
+			shortLookupID(req.ResultID), text, flt.mode, len(reply.Exclude)+len(reply.Include),
 			usage.InputTokens, usage.OutputTokens, time.Since(started).Round(time.Millisecond))
 		replyJSON(w, reply, http.StatusOK)
 	}

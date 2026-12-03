@@ -93,6 +93,8 @@ export interface LookupResponse {
 // and how it was read.
 export interface InterpretReply {
   exclude: number[];
+  // Set instead of exclude when the sentence asks to put addresses back.
+  include?: number[];
   understood: string;
 }
 

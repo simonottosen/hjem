@@ -97,7 +97,7 @@ func TestInterpretTextRemovesWhatTheSentenceSays(t *testing.T) {
 			// The tests' street keys assume the order Flensborggade, Saxogade.
 			cands.streets = []string{"Flensborggade", "Saxogade"}
 			flt := interpretText(c.text, answers(c.answers), cands)
-			got := removedBy(addrs, 0, flt)
+			got := matchedBy(addrs, 0, flt)
 			if !slices.Equal(got, c.want) && !(len(got) == 0 && len(c.want) == 0) {
 				t.Errorf("removed %v, want %v (read as %q)", got, c.want, describeFilter(flt))
 			}
@@ -109,7 +109,7 @@ func TestInterpretTextNeverRemovesTheSearchedHome(t *testing.T) {
 	addrs := parseTestAddrs()
 	flt := interpretText("Fjern alle lejligheder", answers(map[string]float64{"asks_filter": .9, "kind_apartment": .9}),
 		textCandidates{kinds: []string{"apartment", "house", "sharedhouse", "vacation"}})
-	if got := removedBy(addrs, 0, flt); slices.Contains(got, 0) {
+	if got := matchedBy(addrs, 0, flt); slices.Contains(got, 0) {
 		t.Fatalf("removed %v, which includes the searched home", got)
 	}
 }
@@ -176,5 +176,62 @@ func TestFloorValueReadsDARDesignations(t *testing.T) {
 func TestFoldTextSpellsDanishInASCII(t *testing.T) {
 	if got := foldText("Større end 50 m² på Ørstedsvej"); !strings.Contains(got, "stoerre end 50 m2 paa oerstedsvej") {
 		t.Errorf("foldText = %q", got)
+	}
+}
+
+// The model missed the misspelt street in "Fjern alt på Haderslevsgade", and
+// with nothing else understood the sentence fell through to "remove
+// everything". The street is now read in code, and "fjern alt" with
+// anything else in the sentence never removes everything.
+func TestInterpretTextStreetsAndEverything(t *testing.T) {
+	addrs := parseTestAddrs()
+	cands := textCandidates{streets: []string{"Flensborggade", "Saxogade"},
+		kinds: []string{"apartment", "house", "sharedhouse", "vacation"}}
+	cases := []struct {
+		text string
+		mode string
+		want []int
+	}{
+		// The model says no to every street here; code finds them.
+		{"Fjern alt på Flensborgade", "fjern", []int{6}},
+		{"Fjern Saxogaade 15", "fjern", []int{4, 5}},
+		{"Fjern alt på Nørrebrogade", "intet", nil},
+		{"Fjern alle boliger", "alt", []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}},
+		{"Vis alt", "intet", nil},
+		{"Fjern ikke alt", "intet", nil},
+		// Putting back is the same reading, applied the other way.
+		{"Medtag Saxogade igen", "medtag", []int{1, 2, 3, 4, 5}},
+		{"Tag lejlighederne i stuen med igen", "medtag", []int{2, 4}},
+		{"Medtag alle igen", "medtag_alt", []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}},
+		{"Medtag kun villaer", "behold", []int{1, 2, 3, 4, 5, 6, 9, 10}},
+	}
+	for _, c := range cases {
+		t.Run(c.text, func(t *testing.T) {
+			flt := interpretText(c.text, answers(map[string]float64{"asks_filter": .9, "has_etage": .6}), cands)
+			got := matchedBy(addrs, 0, flt)
+			if flt.mode != c.mode || !slices.Equal(got, c.want) && !(len(got) == 0 && len(c.want) == 0) {
+				t.Errorf("mode %s, matched %v; want %s, %v (read as %q)", flt.mode, got, c.mode, c.want, describeFilter(flt))
+			}
+		})
+	}
+}
+
+func TestFindStreetsAllowsMisspellingOnlyOnLongNames(t *testing.T) {
+	streets := []string{"Haderslevgade", "Stien", "Gammel Kongevej"}
+	for text, want := range map[string]string{
+		"fjern haderslevsgade":           "Haderslevgade",
+		"fjern hadreslevgade 25":         "Haderslevgade",
+		"fjern alt paa gl kongevej":      "",
+		"fjern gammel kongevej":          "Gammel Kongevej",
+		"fjern alle lejligheder i stuen": "",
+		"fjern stien":                    "Stien",
+	} {
+		var got string
+		if m := findStreets(text, streets); len(m) > 0 {
+			got = m[0].street
+		}
+		if got != want {
+			t.Errorf("%q: found %q, want %q", text, got, want)
+		}
 	}
 }
