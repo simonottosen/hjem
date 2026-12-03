@@ -2,6 +2,17 @@ export function formatDKK(amount: number): string {
   return amount.toLocaleString("da-DK") + " kr";
 }
 
+// A price as it is said aloud, "12,2 mio. kr": three figures, which is
+// already more than an estimate knows. Under a million, the nearest thousand.
+export function formatMio(amount: number): string {
+  if (amount < 1_000_000) return formatDKK(Math.round(amount / 1000) * 1000);
+  const mio = amount / 1_000_000;
+  const digits = mio >= 100 ? 0 : mio >= 10 ? 1 : 2;
+  return (
+    mio.toLocaleString("da-DK", { minimumFractionDigits: digits, maximumFractionDigits: digits }) + " mio. kr"
+  );
+}
+
 export function formatDate(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleDateString("da-DK", {

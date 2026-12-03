@@ -1,6 +1,8 @@
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { ChevronDown } from "lucide-react";
 import { OWN_GAP_WEIGHT, type AdjustedEstimate, type Neighbour } from "@/lib/compute";
+import type { Address } from "@/lib/types";
 import { formatDKK, formatDate } from "@/lib/formatting";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { answerOwner, CONDITIONS, ConditionPicker, OwnerPicker, type HomeAnswers } from "./ConditionPicker";
 
 interface NeighbourComparisonProps {
@@ -12,6 +14,8 @@ interface NeighbourComparisonProps {
   replacedSale?: { when: string; amount: number; builtYear: number } | null;
   // Today's comparable neighbours, drawn as the dots of the lower strip.
   neighbours?: Neighbour[] | null;
+  // The lookup's addresses, by which a dot names the neighbour it is.
+  addresses?: Address[] | null;
   // What the comparable neighbours alone say the home is worth today.
   typical: number;
   condition: HomeAnswers;
@@ -34,6 +38,18 @@ function share(value: number): string {
   return `${Math.round(value * 100)} %`;
 }
 
+// The answers as one line, for the closed box of questions.
+function answered(a: HomeAnswers): string {
+  if (a.owner === undefined) return "Ikke besvaret. Fold ud for at justere estimatet for boligens stand.";
+  return [
+    a.owner ? "Ejer boligen" : "Ejer ikke boligen",
+    a.owner && a.then && `${CONDITIONS[a.then - 1]} ved købet`,
+    a.today ? `${CONDITIONS[a.today - 1]} i dag` : "stand i dag ikke angivet",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
     <div className={`flex items-baseline justify-between gap-3 ${strong ? "border-t pt-1 font-medium" : ""}`}>
@@ -51,32 +67,106 @@ const AXIS_LO = Math.log(0.55);
 const AXIS_HI = Math.log(1.6);
 const TICKS = [-0.4, -0.2, 0, 0.2, 0.5];
 
+function fraction(gap: number): number {
+  return Math.min(1, Math.max(0, (gap - AXIS_LO) / (AXIS_HI - AXIS_LO)));
+}
+
 function position(gap: number): string {
-  const x = (gap - AXIS_LO) / (AXIS_HI - AXIS_LO);
-  return `${Math.min(1, Math.max(0, x)) * 100}%`;
+  return `${fraction(gap) * 100}%`;
+}
+
+interface StripProps {
+  neighbours: Neighbour[];
+  home: number | null;
+  label: string;
+  addresses?: Address[] | null;
 }
 
 // One day's comparable neighbours as dots, sized by how much each counts, and
-// the home as the diamond the sales chart marks it with.
-function Strip({ neighbours, home, label }: { neighbours: Neighbour[]; home: number | null; label: string }) {
+// the home as the diamond the page marks it with everywhere. Pointing at the
+// strip, or tapping it on a phone, names the neighbour nearest the pointer:
+// which home it is, what it sold for and when, and how far from the typical
+// neighbour that puts it. The nearest and not the one under the pointer,
+// because a dot is a few pixels wide and they lie on top of each other, which
+// no finger can pick between.
+function Strip({ neighbours, home, label, addresses }: StripProps) {
+  const [active, setActive] = useState<number | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+
+  // A tapped dot stays named until the next tap, on the strip or off it.
+  useEffect(() => {
+    if (active === null) return;
+    const away = (e: globalThis.PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setActive(null);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [active]);
+
+  const nearest = (e: PointerEvent<HTMLDivElement>): number | null => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - box.left) / box.width;
+    let best: number | null = null;
+    let dist = Infinity;
+    neighbours.forEach((n, i) => {
+      const d = Math.abs(fraction(n.gap) - x);
+      if (d < dist) {
+        dist = d;
+        best = i;
+      }
+    });
+    return best;
+  };
+
+  const shown = active !== null ? neighbours[active] : undefined;
+
   return (
-    <div role="img" aria-label={label} className="relative h-8 rounded-md bg-muted/50">
-      <div className="absolute inset-y-1 border-l border-dashed border-muted-foreground/40" style={{ left: position(0) }} />
-      {neighbours.map((n, i) => {
-        const size = 4 + 6 * n.weight;
-        return (
+    <div
+      ref={root}
+      className="relative"
+      onPointerMove={(e) => e.pointerType === "mouse" && setActive(nearest(e))}
+      onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
+      onPointerDown={(e) => {
+        if (e.pointerType === "mouse") return;
+        const i = nearest(e);
+        setActive((was) => (was === i ? null : i));
+      }}
+    >
+      <div role="img" aria-label={label} className="relative h-8 rounded-md bg-muted/50">
+        <div className="absolute inset-y-1 border-l border-dashed border-muted-foreground/40" style={{ left: position(0) }} />
+        {neighbours.map((n, i) => {
+          const size = 4 + 6 * n.weight;
+          return (
+            <span
+              key={i}
+              className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full ${
+                i === active ? "z-10 bg-foreground ring-2 ring-background" : "bg-chart-2/50"
+              }`}
+              style={{ left: position(n.gap), width: size, height: size }}
+            />
+          );
+        })}
+        {home !== null && (
           <span
-            key={i}
-            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-chart-2/50"
-            style={{ left: position(n.gap), width: size, height: size }}
+            className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-background bg-chart-1 shadow-sm"
+            style={{ left: position(home) }}
           />
-        );
-      })}
-      {home !== null && (
-        <span
-          className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-background bg-chart-1 shadow-sm"
-          style={{ left: position(home) }}
-        />
+        )}
+      </div>
+      {shown && (
+        // Kept inside the strip's width at either end: a note at 0 % hangs
+        // from its left edge, at 100 % from its right.
+        <div
+          role="status"
+          className="pointer-events-none absolute bottom-full z-20 mb-1.5 w-max max-w-[260px] rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl"
+          style={{ left: position(shown.gap), transform: `translateX(-${fraction(shown.gap) * 100}%)` }}
+        >
+          <p className="font-medium">{addresses?.[shown.addrIdx]?.full_txt ?? "Sammenlignelig nabo"}</p>
+          <p className="tabular-nums text-muted-foreground">
+            {formatDKK(shown.amount)} · {formatDate(shown.when)}
+          </p>
+          <p className="tabular-nums text-muted-foreground">{signed(shown.gap)} pr. m² mod den typiske nabo</p>
+        </div>
       )}
     </div>
   );
@@ -119,6 +209,7 @@ export function NeighbourComparison({
   estimate,
   replacedSale,
   neighbours,
+  addresses,
   typical,
   condition,
   onConditionChange,
@@ -130,15 +221,11 @@ export function NeighbourComparison({
   const sold = purchase ?? replacedSale ?? null;
 
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm">Din bolig mod naboerne</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <div className="space-y-6">
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground">
             Hver prik er en sammenlignelig nabo, sat efter hvad den solgte for pr. m² mod den typiske nabo. Jo større
-            prik, jo mere tæller den. Din bolig er ◆.
+            prik, jo mere tæller den. Din bolig er ◆. Peg på en prik, eller tryk på den, for at se naboen.
           </p>
 
           <div className="space-y-1">
@@ -152,6 +239,7 @@ export function NeighbourComparison({
               <>
                 <Strip
                   neighbours={purchase.neighbours}
+                  addresses={addresses}
                   home={purchase.gap}
                   label={`Ved salget ${against(purchase.gap)} de sammenlignelige naboer`}
                 />
@@ -182,6 +270,7 @@ export function NeighbourComparison({
               <>
                 <Strip
                   neighbours={neighbours}
+                  addresses={addresses}
                   home={estimate ? estimate.premium : 0}
                   label={`I dag ${against(estimate ? estimate.premium : 0)} de sammenlignelige naboer`}
                 />
@@ -203,7 +292,18 @@ export function NeighbourComparison({
           </div>
         </div>
 
-        <div className="space-y-3 border-t pt-3">
+        {/* Closed until asked for: the questions were put in the search, so
+            here they are mostly a record of what was answered, which the
+            line under the title says, and a way to change it. */}
+        <details className="group rounded-2xl shadow-field">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
+            <span>
+              <span className="block font-medium">Dine svar om boligen</span>
+              <span className="block text-muted-foreground">{answered(condition)}</span>
+            </span>
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="space-y-3 px-4 pb-4">
           <OwnerPicker value={owner} onChange={(o) => onConditionChange(answerOwner(condition, o))} />
           {owner !== undefined && (
             <div className="grid max-w-3xl grid-cols-1 gap-3 sm:grid-cols-2">
@@ -236,7 +336,8 @@ export function NeighbourComparison({
               </div>
             </div>
           )}
-        </div>
+          </div>
+        </details>
 
         {estimate && (
           <div className="space-y-2 border-t pt-3 text-sm">
@@ -283,7 +384,11 @@ export function NeighbourComparison({
                 .
               </p>
             )}
-            <p className="text-xs text-muted-foreground">
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer underline decoration-foreground/30 underline-offset-2 hover:text-foreground">
+                Sådan regner vi
+              </summary>
+              <p className="mt-2">
               {purchase &&
                 `${kept} % af forskellen ${atSale} regnes for varig: beliggenhed, grund og indretning. Resten er stand og tilfældigheder i den ene handel. `}
               {purchase?.capped && `Forskellen ${atSale} er usædvanligt stor og tæller kun med op til en grænse. `}
@@ -291,10 +396,10 @@ export function NeighbourComparison({
               sammenlignelige boliger spreder sig. Den er ikke registreret nogen steder, så dens betydning er et skøn.
               {estimate.ageFrom &&
                 " Uden svar regnes et hus på højst 25 år for lidt bedre end naboerne: et nyt hus er i salg på ca. 6 % over sine sammenlignelige, faldende til ca. 1 % ved 16–25 år. Et svar om standen træder i stedet."}
-            </p>
+              </p>
+            </details>
           </div>
         )}
-      </CardContent>
-    </Card>
+    </div>
   );
 }
