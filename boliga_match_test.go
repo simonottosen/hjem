@@ -62,6 +62,29 @@ func TestMatchSeparatesOutOfRadiusFromMismatch(t *testing.T) {
 	}
 }
 
+// DAR gives many houses an empty floor and door rather than none, and they are
+// stored that way; such a house must still match the sale Boliga lists under
+// the bare street and number.
+func TestMatchTreatsBlankFloorAndDoorAsNone(t *testing.T) {
+	blank, floor := "", "st"
+	addrs := []*Address{
+		{StreetName: "Glimvej", StreetNumber: "9", Floor: &blank, Door: &blank},
+		{StreetName: "Glimvej", StreetNumber: "11", Floor: &floor, Door: &blank},
+	}
+
+	result := matchSalesToAddrs(addrs, []BoligaSaleItem{
+		clientSale("Glimvej 9", 0),
+		clientSale("Glimvej 11, st.", 0),
+	})
+
+	if got := len(result[0]); got != 1 {
+		t.Errorf("Glimvej 9 with blank floor and door: got %d sales, want 1", got)
+	}
+	if got := len(result[1]); got != 1 {
+		t.Errorf("Glimvej 11, st. with a blank door: got %d sales, want 1", got)
+	}
+}
+
 func TestBuildingKeyIgnoresFloorAndDoor(t *testing.T) {
 	tt := []struct {
 		in  string

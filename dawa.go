@@ -66,13 +66,18 @@ func (addr Address) PropertyKind() PropertyType {
 	return addr.BBRPropertyKind
 }
 
+// Short is the address as Boliga writes it, and sales are matched to addresses
+// by it. A blank floor or door counts as none: DAR gives many houses an empty
+// etagebetegnelse and doerbetegnelse rather than null, and they are stored as
+// such, so testing only for nil made a house "Glimvej 9, . " and none of its
+// sales matched.
 func (addr Address) Short() string {
 	s := fmt.Sprintf("%s %s", addr.StreetName, addr.StreetNumber)
-	if addr.Floor != nil {
+	if addr.Floor != nil && *addr.Floor != "" {
 		s += fmt.Sprintf(", %s.", *addr.Floor)
 	}
 
-	if addr.Door != nil {
+	if addr.Door != nil && *addr.Door != "" {
 		s += fmt.Sprintf(" %s", *addr.Door)
 	}
 
