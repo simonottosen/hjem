@@ -9,7 +9,6 @@ import {
   computeAdjustedEstimate,
   computeCompsBenchmark,
   computeCompsEstimate,
-  computeSqmStats,
   shareBelow,
 } from "./compute";
 import type { Address, Sale } from "./types";
@@ -105,8 +104,8 @@ it("leaves out a sale of the house that stood before the one there now", () => {
     sold(4, 1_000_000, 2025), // sold in 2024, the house on the plot built in 2025
   ];
 
-  const global = computeSqmStats(addresses, sales, 0);
-  expect(global["2024-01-01T00:00:00Z"]).toEqual({ mean: 40000, std: 0, n: 3 });
+  // The server's mean for 2024, which leaves the sale out too.
+  const global = { "2024-01-01T00:00:00Z": { mean: 40000, std: 0, n: 3 } };
 
   const b = computeCompsBenchmark(addresses[0], addresses, sales, global, Date.UTC(2024, 8, 1));
   expect(b!.comps).toHaveLength(3);

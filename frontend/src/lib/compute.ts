@@ -1,38 +1,5 @@
 import type { Address, Sale, Aggregation, CompsEstimate } from "./types";
 
-// --- Sqm Statistics (port of Go SalesStatistics, simplified) ---
-
-export function computeSqmStats(
-  addresses: Address[],
-  sales: Sale[],
-  primaryIdx: number
-): Record<string, Aggregation> {
-  // Group by year
-  const groups: Record<number, number[]> = {};
-  for (const s of sales) {
-    const addr = addresses[s.addr_idx];
-    const size = s.sq_meters > 0 ? s.sq_meters : addr?.building_size ?? 0;
-    if (size === 0) continue;
-    if (soldBeforeBuilt(s, addr)) continue;
-
-    const year = new Date(s.when).getFullYear();
-    const sqmPrice = s.amount / size;
-    if (!groups[year]) groups[year] = [];
-    groups[year].push(sqmPrice);
-  }
-
-  const result: Record<string, Aggregation> = {};
-  for (const [yearStr, prices] of Object.entries(groups)) {
-    if (prices.length === 0) continue;
-    const agg = aggregation(prices);
-    // Use ISO date key matching server format
-    const key = `${yearStr}-01-01T00:00:00Z`;
-    result[key] = agg;
-  }
-
-  return result;
-}
-
 // A sale of a building that no longer stands: Boliga lists every sale with the
 // size and build year of the building on the plot today, so when a house is
 // torn down and rebuilt after a sale, the row puts the old house's price over
@@ -42,60 +9,6 @@ export function computeSqmStats(
 export function soldBeforeBuilt(s: Sale, addr: Address | undefined): boolean {
   const buildYear = s.build_year > 0 ? s.build_year : addr?.built_year ?? 0;
   return buildYear > new Date(s.when).getUTCFullYear();
-}
-
-function aggregation(prices: number[]): Aggregation {
-  const n = prices.length;
-  if (n === 0) return { mean: 0, std: 0, n: 0 };
-
-  const sum = prices.reduce((a, b) => a + b, 0);
-  const mean = sum / n;
-  const variance =
-    prices.reduce((a, p) => a + (p - mean) * (p - mean), 0) / n;
-  const std = Math.sqrt(variance);
-
-  return {
-    mean: Math.round(mean),
-    std: Math.round(std),
-    n,
-  };
-}
-
-// --- Projections (port of Go projection logic) ---
-
-export function computeProjections(
-  primarySales: Sale[],
-  globalStats: Record<string, Aggregation>,
-  buildingSize: number
-): Array<Record<string, number>> {
-  if (buildingSize === 0) return [];
-
-  const projections: Array<Record<string, number>> = [];
-
-  for (const s of primarySales) {
-    const sqmPrice = s.amount / buildingSize;
-    const saleYear = new Date(s.when).getFullYear();
-    const saleYearKey = `${saleYear}-01-01T00:00:00Z`;
-    const saleYearMean = globalStats[saleYearKey]?.mean;
-    if (!saleYearMean || saleYearMean === 0) continue;
-
-    const factor = sqmPrice / saleYearMean;
-    const proj: Record<string, number> = {};
-
-    for (const [dateStr, agg] of Object.entries(globalStats)) {
-      if (agg.mean === 0) continue;
-      const year = new Date(dateStr).getFullYear();
-      if (year === saleYear) {
-        proj[dateStr] = Math.round(sqmPrice);
-      } else if (year > saleYear) {
-        proj[dateStr] = Math.round(agg.mean * factor);
-      }
-    }
-
-    projections.push(proj);
-  }
-
-  return projections;
 }
 
 // --- Comps Estimate (port of Go ComputeCompsEstimate) ---

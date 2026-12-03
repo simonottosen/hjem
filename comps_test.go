@@ -138,6 +138,69 @@ func TestSoldBeforeBuiltIsLeftOut(t *testing.T) {
 	}
 }
 
+// Unticking a sale on the page takes it out of the comps, and nothing else:
+// the yearly means every comp is market-adjusted by stay the server's, from
+// all the sales. This is why. The latest year has the fewest sales, so its
+// mean, the level every comp is lifted to, rests on a handful. Here four sales
+// in 2026, two at 36,000 kr/m² early in the year and the two newest at 60,000,
+// make a mean of 48,000. Recomputed without the two newest it is 36,000, and
+// the six 2025 comps, which sold at 40,000 when that year's mean was 40,000,
+// fall from 48,000 to 36,000 with it: the estimate drops a quarter although
+// nothing about them changed. Held at 48,000 it drops by what the two newest
+// sales were worth as comps. The numbers useFilteredData.test.ts asserts too.
+func TestExcludedSalesKeepTheMarketIndex(t *testing.T) {
+	at := func(i int) *Address {
+		return &Address{Latitude: 12.5683, Longtitude: 55.6761 + float64(i)*0.0001,
+			BoligaBuildingSize: 100, BoligaRooms: 3, BoligaBuiltYear: 1932}
+	}
+	var addrs []*Address
+	for i := 0; i <= 10; i++ {
+		addrs = append(addrs, at(i))
+	}
+	sale := func(idx, amount int, when time.Time) *JSONSale {
+		return &JSONSale{AddrIndex: idx, Amount: amount, SqMeters: 100, Rooms: 3, BuildYear: 1932, When: when}
+	}
+	day := func(y, m int) time.Time { return time.Date(y, time.Month(m), 1, 0, 0, 0, 0, time.UTC) }
+	var sales []*JSONSale
+	for i := 1; i <= 6; i++ {
+		sales = append(sales, sale(i, 4_000_000, day(2025, 6)))
+	}
+	sales = append(sales,
+		sale(7, 3_600_000, day(2026, 2)), sale(8, 3_600_000, day(2026, 3)),
+		sale(9, 6_000_000, day(2026, 6)), sale(10, 6_000_000, day(2026, 7)), // the two newest
+	)
+	kept := sales[:8]
+	asOf := day(2026, 9)
+
+	// Copied, because SalesStatistics removes its outliers in place.
+	_, index := SalesStatistics(addrs, append([]*JSONSale(nil), sales...), 1)
+	_, recomputed := SalesStatistics(addrs, append([]*JSONSale(nil), kept...), 1)
+	if got := index[day(2026, 1)].Mean; got != 48000 {
+		t.Fatalf("2026 mean = %d, want 48,000", got)
+	}
+	if got := recomputed[day(2026, 1)].Mean; got != 36000 {
+		t.Fatalf("2026 mean without the two newest = %d, want 36,000", got)
+	}
+
+	for _, c := range []struct {
+		name  string
+		sales []*JSONSale
+		index map[time.Time]Aggregation
+		want  float64
+	}{
+		{"all sales", sales, index, 48059},
+		// -25 %: every comp moved with the mean.
+		{"two newest unticked, means recomputed (the page before)", kept, recomputed, 36000},
+		// -6.5 %: only the two 60,000 kr/m² comps are gone.
+		{"two newest unticked, means kept", kept, index, 44919},
+	} {
+		b := ComputeCompsBenchmark(addrs[0], addrs, c.sales, c.index, asOf)
+		if b == nil || math.Round(b.SqmPrice) != c.want {
+			t.Errorf("%s: benchmark = %+v, want %v kr/m²", c.name, b, c.want)
+		}
+	}
+}
+
 // The numbers compute.test.ts asserts too: the page computes this itself, and
 // the two must agree.
 func TestAdjustedPremium(t *testing.T) {
