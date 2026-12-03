@@ -153,3 +153,21 @@ it("drops the condition at purchase when the answer turns to Nej", () => {
   );
   expect(onConditionChange).toHaveBeenCalledWith({ owner: false, today: 4 });
 });
+
+it("shows a sale of the house before the one there now, says why it is not used, and asks no condition at purchase", () => {
+  render(
+    <NeighbourComparison
+      estimate={null}
+      replacedSale={{ when: "2019-02-26T00:00:00Z", amount: 3_600_000, builtYear: 2022 }}
+      typical={10_000_000}
+      condition={{ owner: true }}
+      onConditionChange={vi.fn()}
+    />
+  );
+
+  expect(screen.getByText(/^Ved købet · /)).toBeTruthy();
+  expect(screen.getByText("3.600.000 kr")).toBeTruthy();
+  expect(screen.getByText(/Før det nuværende hus blev opført i 2022/)).toBeTruthy();
+  expect(screen.queryByRole("radiogroup", { name: "Stand ved købet" })).toBeNull();
+  expect(screen.getByRole("radiogroup", { name: "Stand i dag, inkl. det du har renoveret" })).toBeTruthy();
+});

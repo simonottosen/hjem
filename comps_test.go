@@ -108,6 +108,36 @@ func TestCompsBenchmarkAsOfAPastDate(t *testing.T) {
 	}
 }
 
+// A sale listed with a building put up after it sold is the price of the old
+// house, or the plot, over the new house's area. It is neither a comp nor part
+// of its year's mean. The mirror of the same case in compute.test.ts.
+func TestSoldBeforeBuiltIsLeftOut(t *testing.T) {
+	at := func(lat float64) *Address {
+		return &Address{Latitude: 12.5683, Longtitude: lat,
+			BoligaBuildingSize: 100, BoligaRooms: 3, BoligaBuiltYear: 2020}
+	}
+	addrs := []*Address{at(55.6761), at(55.6762), at(55.6763), at(55.6764), at(55.6765)}
+	sale := func(idx, amount, buildYear int) *JSONSale {
+		return &JSONSale{AddrIndex: idx, Amount: amount, SqMeters: 100, Rooms: 3, BuildYear: buildYear,
+			When: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)}
+	}
+	sales := []*JSONSale{
+		sale(1, 4_000_000, 2020), sale(2, 4_000_000, 2020), sale(3, 4_000_000, 2024),
+		sale(4, 1_000_000, 2025), // sold in 2024, the house on the plot built in 2025
+	}
+
+	_, agg := SalesStatistics(addrs, sales, 0)
+	year := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	if got := agg[year]; got.Mean != 40000 || got.N != 3 {
+		t.Fatalf("2024 mean = %+v, want 40,000 kr/m² from the three sales of the buildings that stand", got)
+	}
+
+	b := ComputeCompsBenchmark(addrs[0], addrs, sales, agg, time.Date(2024, 9, 1, 0, 0, 0, 0, time.UTC))
+	if b == nil || len(b.comps) != 3 || math.Abs(b.SqmPrice-40000) > 1e-6 {
+		t.Fatalf("benchmark = %+v, want 40,000 kr/m² from three comps", b)
+	}
+}
+
 // The numbers compute.test.ts asserts too: the page computes this itself, and
 // the two must agree.
 func TestAdjustedPremium(t *testing.T) {

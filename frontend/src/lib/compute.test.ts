@@ -9,6 +9,7 @@ import {
   computeAdjustedEstimate,
   computeCompsBenchmark,
   computeCompsEstimate,
+  computeSqmStats,
   shareBelow,
 } from "./compute";
 import type { Address, Sale } from "./types";
@@ -91,6 +92,38 @@ it("prices the neighbours as of a past date, from the sales nearest it", () => {
   expect(then!.comps[0].weight).toBeGreaterThan(10 * then!.comps[3].weight);
   expect(shareBelow(then!, 20001)).toBeCloseTo(1);
   expect(shareBelow(then!, 20000)).toBe(0);
+});
+
+// The mirror of TestSoldBeforeBuiltIsLeftOut.
+it("leaves out a sale of the house that stood before the one there now", () => {
+  const addresses = [0, 1, 2, 3, 4].map((i) => ({ ...at(ORIGIN_LAT + i * 10 * METRE, ORIGIN_LON), built_year: 2020 }));
+  const sold = (addr_idx: number, amount: number, build_year: number): Sale => ({
+    ...sale(addr_idx, amount), build_year, when: "2024-06-01T00:00:00Z",
+  });
+  const sales = [
+    sold(1, 4_000_000, 2020), sold(2, 4_000_000, 2020), sold(3, 4_000_000, 2024),
+    sold(4, 1_000_000, 2025), // sold in 2024, the house on the plot built in 2025
+  ];
+
+  const global = computeSqmStats(addresses, sales, 0);
+  expect(global["2024-01-01T00:00:00Z"]).toEqual({ mean: 40000, std: 0, n: 3 });
+
+  const b = computeCompsBenchmark(addresses[0], addresses, sales, global, Date.UTC(2024, 8, 1));
+  expect(b!.comps).toHaveLength(3);
+  expect(b!.sqmPrice).toBeCloseTo(40000, 6);
+});
+
+it("does not hold the home against a sale of the house that stood before it", () => {
+  const { addresses, globalStats } = boughtCheap();
+  const sales = [
+    { ...sale(0, 3_280_000), build_year: 2025 }, // the home, rebuilt after this sale
+    sale(1, 4_000_000), sale(2, 4_000_000), sale(3, 4_000_000), sale(4, 4_000_000),
+  ];
+
+  expect(computeAdjustedEstimate(addresses[0], addresses, sales, globalStats, {})).toBeNull();
+  const est = computeAdjustedEstimate(addresses[0], addresses, sales, globalStats, { then: 2, today: 4 });
+  expect(est!.purchase).toBeNull();
+  expect(est!.premium).toBeCloseTo(0.861 * 0.5 * 0.08);
 });
 
 // The numbers TestAdjustedPremium in comps_test.go asserts too.

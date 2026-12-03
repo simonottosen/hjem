@@ -305,6 +305,8 @@ A minimum of 3 comparable sales are required to produce an estimate. Up to 30 co
 
 The primary address's own sales are excluded from the comparable pool.
 
+A sale listed with a build year after the year it sold is left out of the comps, the yearly means and the home's own purchase. Boliga lists every sale with the size and build year of the building on the plot today, so for a house torn down and rebuilt after a sale the row is the old house's price (or the plot's) over the new house's area. Such sales stay in the sales table, marked "Før nybyggeri". A sale in the year the house was built is kept, as it is usually the first sale of a new house.
+
 ### 2. Square-Meter Average
 
 The area's mean DKK/m² across all sales in the selected radius (after outlier filtering) is multiplied by the primary property's floor area. This estimate does not account for individual property characteristics and is most useful as a market-level sanity check.

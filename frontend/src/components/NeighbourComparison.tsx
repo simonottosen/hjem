@@ -7,6 +7,9 @@ interface NeighbourComparisonProps {
   // Null while there is nothing to adjust by: no sale of the home and no
   // answer about its condition today.
   estimate: AdjustedEstimate | null;
+  // The home's latest sale when it was of the house that stood before the one
+  // there now, built in builtYear. Its price is not held against anything.
+  replacedSale?: { when: string; amount: number; builtYear: number } | null;
   // What the comparable neighbours alone say the home is worth today.
   typical: number;
   condition: HomeAnswers;
@@ -46,7 +49,13 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 // the result showing, and in the same order: whether the home is the user's
 // own first. Only its owner bought it, so for anyone else the sale is just the
 // last one on record, and there is no condition at purchase to ask about.
-export function NeighbourComparison({ estimate, typical, condition, onConditionChange }: NeighbourComparisonProps) {
+export function NeighbourComparison({
+  estimate,
+  replacedSale,
+  typical,
+  condition,
+  onConditionChange,
+}: NeighbourComparisonProps) {
   const purchase = estimate?.purchase ?? null;
   const kept = Math.round(OWN_GAP_WEIGHT * 100);
   const owner = condition.owner;
@@ -82,6 +91,17 @@ export function NeighbourComparison({ estimate, typical, condition, onConditionC
                   />
                 )}
               </>
+            ) : replacedSale ? (
+              <div>
+                <p className="text-xs text-muted-foreground">
+                  {owner ? "Ved købet" : "Seneste salg"} · {formatDate(replacedSale.when)}
+                </p>
+                <p className="text-lg font-bold">{formatDKK(replacedSale.amount)}</p>
+                <p className="text-xs text-muted-foreground">
+                  Før det nuværende hus blev opført i {replacedSale.builtYear}. Prisen var for det gamle hus eller
+                  grunden, så den bruges ikke, og estimatet kan kun justeres for standen i dag.
+                </p>
+              </div>
             ) : (
               <p className="text-sm text-muted-foreground">
                 Der er ikke et almindeligt salg af boligen at holde op mod naboerne, så estimatet kan kun justeres

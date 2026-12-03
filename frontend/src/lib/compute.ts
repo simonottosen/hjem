@@ -13,6 +13,7 @@ export function computeSqmStats(
     const addr = addresses[s.addr_idx];
     const size = s.sq_meters > 0 ? s.sq_meters : addr?.building_size ?? 0;
     if (size === 0) continue;
+    if (soldBeforeBuilt(s, addr)) continue;
 
     const year = new Date(s.when).getFullYear();
     const sqmPrice = s.amount / size;
@@ -30,6 +31,17 @@ export function computeSqmStats(
   }
 
   return result;
+}
+
+// A sale of a building that no longer stands: Boliga lists every sale with the
+// size and build year of the building on the plot today, so when a house is
+// torn down and rebuilt after a sale, the row puts the old house's price over
+// the new one's area. Such a sale is no comp, no part of a year's mean, and no
+// purchase to measure the home by. Mirrors soldBeforeBuilt in comps.go, which
+// has the example.
+export function soldBeforeBuilt(s: Sale, addr: Address | undefined): boolean {
+  const buildYear = s.build_year > 0 ? s.build_year : addr?.built_year ?? 0;
+  return buildYear > new Date(s.when).getUTCFullYear();
 }
 
 function aggregation(prices: number[]): Aggregation {
@@ -238,6 +250,7 @@ export function computeCompsBenchmark(
     if (s.addr_idx === 0) continue; // skip primary
 
     const addr = addresses[s.addr_idx];
+    if (soldBeforeBuilt(s, addr)) continue;
     const size = s.sq_meters > 0 ? s.sq_meters : addr?.building_size ?? 0;
     if (size === 0) continue;
 
@@ -399,6 +412,17 @@ export interface AdjustedEstimate {
   } | null;
 }
 
+// The home's latest sale. The street list carries one per home, so this is
+// the purchase of whoever owns it now.
+export function latestOwnSale(sales: Sale[]): Sale | null {
+  let own: Sale | null = null;
+  for (const s of sales) {
+    if (s.addr_idx !== 0 || s.amount <= 0) continue;
+    if (!own || new Date(s.when).getTime() > new Date(own.when).getTime()) own = s;
+  }
+  return own;
+}
+
 // Null when there is nothing to adjust by: no sale of the home to hold
 // against its neighbours and no answer about its condition today.
 export function computeAdjustedEstimate(
@@ -413,16 +437,11 @@ export function computeAdjustedEstimate(
   if (!today) return null;
   const size = primary.building_size;
 
-  // The home's latest sale. The street list carries one per home, so this is
-  // the purchase of whoever owns it now.
-  let own: Sale | null = null;
-  for (const s of sales) {
-    if (s.addr_idx !== 0 || s.amount <= 0) continue;
-    if (!own || new Date(s.when).getTime() > new Date(own.when).getTime()) own = s;
-  }
-
+  // A sale of the house that stood before the one there now says nothing
+  // about this one, and the home is adjusted as one never sold.
+  const own = latestOwnSale(sales);
   let purchase: AdjustedEstimate["purchase"] = null;
-  if (own) {
+  if (own && !soldBeforeBuilt(own, primary)) {
     const then = computeCompsBenchmark(primary, addresses, sales, globalStats, new Date(own.when).getTime());
     if (then) {
       const ownSize = own.sq_meters > 0 ? own.sq_meters : size;

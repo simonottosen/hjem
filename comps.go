@@ -162,6 +162,10 @@ func ComputeCompsBenchmark(
 			continue
 		}
 
+		if soldBeforeBuilt(s, addrs[s.AddrIndex]) {
+			continue
+		}
+
 		// Need size for sqm price
 		size := s.SqMeters
 		if size == 0 {
@@ -283,6 +287,23 @@ func ComputeCompsBenchmark(
 		totalWeight: sumW,
 		comps:       candidates,
 	}
+}
+
+// soldBeforeBuilt reports a sale of a building that no longer stands. Boliga
+// lists every sale with the size and build year of the building on the plot
+// today, from BBR, not of the one that was sold. When a house is torn down and
+// a new one built after the sale, the row puts the price of the old house, or
+// of the bare plot, over the area of the new one: Strøbyvej 5 sold in 2017
+// for 2.95 M kr and is listed as 218 m² built in 2025, so it would enter the
+// comps as a brand-new house at 27,727 kr/m². In one local sample 4 % of the
+// sales were built after the year they sold. A sale in the year it was built
+// is kept, because that is usually the first sale of a new house.
+func soldBeforeBuilt(s *JSONSale, addr *Address) bool {
+	buildYear := s.BuildYear
+	if buildYear == 0 {
+		buildYear = addr.BoligaBuiltYear
+	}
+	return buildYear > s.When.UTC().Year()
 }
 
 // gaussian returns exp(-(x²)/(2σ²))
