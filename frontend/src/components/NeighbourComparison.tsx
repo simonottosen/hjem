@@ -1,4 +1,4 @@
-import { OWN_GAP_WEIGHT, type AdjustedEstimate } from "@/lib/compute";
+import { OWN_GAP_WEIGHT, type AdjustedEstimate, type Neighbour } from "@/lib/compute";
 import { formatDKK, formatDate } from "@/lib/formatting";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { answerOwner, CONDITIONS, ConditionPicker, OwnerPicker, type HomeAnswers } from "./ConditionPicker";
@@ -10,6 +10,8 @@ interface NeighbourComparisonProps {
   // The home's latest sale when it was of the house that stood before the one
   // there now, built in builtYear. Its price is not held against anything.
   replacedSale?: { when: string; amount: number; builtYear: number } | null;
+  // Today's comparable neighbours, drawn as the dots of the lower strip.
+  neighbours?: Neighbour[] | null;
   // What the comparable neighbours alone say the home is worth today.
   typical: number;
   condition: HomeAnswers;
@@ -41,17 +43,82 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   );
 }
 
+// The strips share one axis: the gap to the typical comparable neighbour, in
+// log price so that 20 % under sits as far from the middle as 25 % over. It
+// spans the gaps the estimate believes (MAX_OWN_GAP is 0.5) and a little
+// more; a neighbour further out is drawn at the edge.
+const AXIS_LO = Math.log(0.55);
+const AXIS_HI = Math.log(1.6);
+const TICKS = [-0.4, -0.2, 0, 0.2, 0.5];
+
+function position(gap: number): string {
+  const x = (gap - AXIS_LO) / (AXIS_HI - AXIS_LO);
+  return `${Math.min(1, Math.max(0, x)) * 100}%`;
+}
+
+// One day's comparable neighbours as dots, sized by how much each counts, and
+// the home as the diamond the sales chart marks it with.
+function Strip({ neighbours, home, label }: { neighbours: Neighbour[]; home: number | null; label: string }) {
+  return (
+    <div role="img" aria-label={label} className="relative h-8 rounded-md bg-muted/50">
+      <div className="absolute inset-y-1 border-l border-dashed border-muted-foreground/40" style={{ left: position(0) }} />
+      {neighbours.map((n, i) => {
+        const size = 4 + 6 * n.weight;
+        return (
+          <span
+            key={i}
+            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-chart-2/50"
+            style={{ left: position(n.gap), width: size, height: size }}
+          />
+        );
+      })}
+      {home !== null && (
+        <span
+          className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-background bg-chart-1 shadow-sm"
+          style={{ left: position(home) }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Axis() {
+  return (
+    <div className="relative h-4 text-[10px] text-muted-foreground">
+      {TICKS.map((t) => (
+        <span
+          key={t}
+          className="absolute -translate-x-1/2 whitespace-nowrap tabular-nums"
+          style={{ left: position(Math.log(1 + t)) }}
+        >
+          {t === 0 ? (
+            <>
+              <span className="sm:hidden">0</span>
+              <span className="hidden sm:inline">Typisk nabo</span>
+            </>
+          ) : (
+            `${t > 0 ? "+" : "−"}${Math.abs(t) * 100} %`
+          )}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 // The home held against its comparable neighbours twice: on the day it was
-// bought and today. It answers what the estimates above cannot: whether the
-// home was bought cheap and has been lifted past its neighbours, or bought
-// well and has slipped behind them. The questions from the search are here
-// again, because they change no lookup and so can be answered or changed with
-// the result showing, and in the same order: whether the home is the user's
-// own first. Only its owner bought it, so for anyone else the sale is just the
-// last one on record, and there is no condition at purchase to ask about.
+// bought and today, each as a strip of the neighbours with the home among
+// them. It answers what the estimates above cannot: whether the home was
+// bought cheap and has been lifted past its neighbours, or bought well and has
+// slipped behind them. The questions from the search are here again, below
+// the strips, because they change no lookup and so can be answered or changed
+// with the result showing, and in the same order: whether the home is the
+// user's own first. Only its owner bought it, so for anyone else the sale is
+// just the last one on record, and there is no condition at purchase to ask
+// about.
 export function NeighbourComparison({
   estimate,
   replacedSale,
+  neighbours,
   typical,
   condition,
   onConditionChange,
@@ -60,6 +127,7 @@ export function NeighbourComparison({
   const kept = Math.round(OWN_GAP_WEIGHT * 100);
   const owner = condition.owner;
   const atSale = owner ? "ved købet" : "ved seneste salg";
+  const sold = purchase ?? replacedSale ?? null;
 
   return (
     <Card>
@@ -67,74 +135,100 @@ export function NeighbourComparison({
         <CardTitle className="text-sm">Din bolig mod naboerne</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <OwnerPicker value={owner} onChange={(o) => onConditionChange(answerOwner(condition, o))} />
+        <div className="space-y-3">
+          <p className="text-xs text-muted-foreground">
+            Hver prik er en sammenlignelig nabo, sat efter hvad den solgte for pr. m² mod den typiske nabo. Jo større
+            prik, jo mere tæller den. Din bolig er ◆.
+          </p>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <p className="text-xs text-muted-foreground">
+                {sold ? `${owner ? "Ved købet" : "Seneste salg"} · ${formatDate(sold.when)}` : "Ved købet"}
+              </p>
+              {sold && <p className="text-sm font-semibold tabular-nums">{formatDKK(sold.amount)}</p>}
+            </div>
             {purchase ? (
               <>
-                <div>
-                  <p className="text-xs text-muted-foreground">
-                    {owner ? "Ved købet" : "Seneste salg"} · {formatDate(purchase.when)}
-                  </p>
-                  <p className="text-lg font-bold">{formatDKK(purchase.amount)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {against(Math.log(purchase.amount / purchase.typical))} sammenlignelige naboer dengang (~
-                    {formatDKK(purchase.typical)}) · dyrere end {share(purchase.shareBelow)} af dem
-                  </p>
-                </div>
-                {owner && (
-                  <ConditionPicker
-                    label="Stand ved købet"
-                    value={condition.then}
-                    onChange={(then) => onConditionChange({ ...condition, then })}
-                  />
-                )}
+                <Strip
+                  neighbours={purchase.neighbours}
+                  home={purchase.gap}
+                  label={`Ved salget ${against(purchase.gap)} de sammenlignelige naboer`}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {against(Math.log(purchase.amount / purchase.typical))} sammenlignelige naboer dengang (~
+                  {formatDKK(purchase.typical)}) · dyrere end {share(purchase.shareBelow)} af dem
+                </p>
               </>
             ) : replacedSale ? (
-              <div>
-                <p className="text-xs text-muted-foreground">
-                  {owner ? "Ved købet" : "Seneste salg"} · {formatDate(replacedSale.when)}
-                </p>
-                <p className="text-lg font-bold">{formatDKK(replacedSale.amount)}</p>
-                <p className="text-xs text-muted-foreground">
-                  Før det nuværende hus blev opført i {replacedSale.builtYear}. Prisen var for det gamle hus eller
-                  grunden, så den bruges ikke, og estimatet kan kun justeres for standen i dag.
-                </p>
-              </div>
+              <p className="text-xs text-muted-foreground">
+                Før det nuværende hus blev opført i {replacedSale.builtYear}. Prisen var for det gamle hus eller
+                grunden, så den bruges ikke, og estimatet kan kun justeres for standen i dag.
+              </p>
             ) : (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Der er ikke et almindeligt salg af boligen at holde op mod naboerne, så estimatet kan kun justeres
                 for standen i dag.
               </p>
             )}
           </div>
 
-          <div className="space-y-2">
-            <div>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <p className="text-xs text-muted-foreground">I dag</p>
-              <p className="text-lg font-bold">~{formatDKK(estimate ? estimate.value : typical)}</p>
-              <p className="text-xs text-muted-foreground">
-                {estimate ? (
-                  <>
-                    {against(estimate.premium)} sammenlignelige naboer (~{formatDKK(estimate.typical)}) · dyrere end{" "}
-                    {share(estimate.shareBelow)} af dem
-                  </>
-                ) : owner === undefined ? (
-                  "Det, sammenlignelige naboer sælges for. Svar ovenfor for at justere for standen."
-                ) : (
-                  "Det, sammenlignelige naboer sælges for. Angiv standen for at justere."
-                )}
-              </p>
+              <p className="text-sm font-semibold tabular-nums">~{formatDKK(estimate ? estimate.value : typical)}</p>
             </div>
-            {owner !== undefined && (
+            {neighbours && neighbours.length > 0 && (
+              <>
+                <Strip
+                  neighbours={neighbours}
+                  home={estimate ? estimate.premium : 0}
+                  label={`I dag ${against(estimate ? estimate.premium : 0)} de sammenlignelige naboer`}
+                />
+                <Axis />
+              </>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {estimate ? (
+                <>
+                  {against(estimate.premium)} sammenlignelige naboer (~{formatDKK(estimate.typical)}) · dyrere end{" "}
+                  {share(estimate.shareBelow)} af dem
+                </>
+              ) : owner === undefined ? (
+                "Det, sammenlignelige naboer sælges for. Svar nedenfor for at justere for standen."
+              ) : (
+                "Det, sammenlignelige naboer sælges for. Angiv standen for at justere."
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-3 border-t pt-3">
+          <OwnerPicker value={owner} onChange={(o) => onConditionChange(answerOwner(condition, o))} />
+          {owner !== undefined && (
+            <div className="grid max-w-3xl grid-cols-1 gap-3 sm:grid-cols-2">
+              {owner && sold && (
+                <div className="space-y-1">
+                  <ConditionPicker
+                    label="Stand ved købet"
+                    value={purchase ? condition.then : undefined}
+                    onChange={(then) => onConditionChange({ ...condition, then })}
+                    disabled={!purchase}
+                  />
+                  {!purchase && (
+                    <p className="text-xs text-muted-foreground">
+                      Ikke relevant: købet var af huset, der stod før det nuværende.
+                    </p>
+                  )}
+                </div>
+              )}
               <ConditionPicker
                 label={owner ? "Stand i dag, inkl. det du har renoveret" : "Standen i dag"}
                 value={condition.today}
                 onChange={(today) => onConditionChange({ ...condition, today })}
               />
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {estimate && (

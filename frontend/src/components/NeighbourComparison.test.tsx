@@ -25,6 +25,7 @@ const RENOVATED: AdjustedEstimate = {
     gap: Math.log(0.82),
     capped: false,
     shareBelow: 0.2,
+    neighbours: [{ gap: 0, weight: 1 }],
   },
 };
 
@@ -168,6 +169,9 @@ it("shows a sale of the house before the one there now, says why it is not used,
   expect(screen.getByText(/^Ved købet · /)).toBeTruthy();
   expect(screen.getByText("3.600.000 kr")).toBeTruthy();
   expect(screen.getByText(/Før det nuværende hus blev opført i 2022/)).toBeTruthy();
-  expect(screen.queryByRole("radiogroup", { name: "Stand ved købet" })).toBeNull();
+  // Shown, so that its absence is not mistaken for a fault, but not answerable.
+  const then = within(screen.getByRole("radiogroup", { name: "Stand ved købet" }));
+  expect(then.getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
+  expect(screen.getByText(/Ikke relevant: købet var af huset/)).toBeTruthy();
   expect(screen.getByRole("radiogroup", { name: "Stand i dag, inkl. det du har renoveret" })).toBeTruthy();
 });
