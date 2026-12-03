@@ -6,6 +6,10 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [master, main]
+  # Starts a run by hand from the Actions tab. A push whose run GitHub never
+  # started (as happens during an Actions outage) otherwise has no build until
+  # the next push, and the image stays on the version before it.
+  workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
