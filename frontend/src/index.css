@@ -1,44 +1,60 @@
 @import "tailwindcss";
 
+/* One look for the whole page: white, warm near-black type, warm greys, and a
+   single accent. The accent (chart-1) is the user's own home wherever it is
+   drawn; everything it is compared against is grey (chart-2). There is no
+   dark theme. */
 @theme inline {
-  --color-background: oklch(1 0 0);
-  --color-foreground: oklch(0.145 0 0);
-  --color-card: oklch(1 0 0);
-  --color-card-foreground: oklch(0.145 0 0);
-  --color-popover: oklch(1 0 0);
-  --color-popover-foreground: oklch(0.145 0 0);
-  --color-primary: oklch(0.205 0.042 265.755);
-  --color-primary-foreground: oklch(0.985 0 0);
-  --color-secondary: oklch(0.965 0 0);
-  --color-secondary-foreground: oklch(0.205 0.042 265.755);
-  --color-muted: oklch(0.965 0 0);
-  --color-muted-foreground: oklch(0.556 0 0);
-  --color-accent: oklch(0.965 0 0);
-  --color-accent-foreground: oklch(0.205 0.042 265.755);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-serif: "Newsreader Variable", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+
+  --color-background: #fff;
+  --color-foreground: #1c1917;
+  --color-body: #57534e;
+  --color-faint: #a8a29e;
+  --color-card: #fff;
+  --color-card-foreground: #1c1917;
+  --color-popover: #fff;
+  --color-popover-foreground: #1c1917;
+  --color-primary: #1c1917;
+  --color-primary-foreground: #fff;
+  --color-secondary: #f5f5f4;
+  --color-secondary-foreground: #57534e;
+  --color-muted: #f5f5f4;
+  --color-muted-foreground: #78716c;
+  --color-accent: #f5f5f4;
+  --color-accent-foreground: #1c1917;
   --color-destructive: oklch(0.577 0.245 27.325);
   --color-destructive-foreground: oklch(0.577 0.245 27.325);
-  --color-border: oklch(0.922 0 0);
-  --color-input: oklch(0.922 0 0);
-  --color-ring: oklch(0.708 0.165 254.624);
-  --color-chart-1: oklch(0.795 0.184 86.047);
-  --color-chart-2: oklch(0.637 0.137 243.275);
-  --color-chart-3: oklch(0.723 0.219 149.579);
-  --color-chart-4: oklch(0.627 0.265 29.234);
-  --color-chart-5: oklch(0.645 0.03 265.755);
-  --radius: 0.625rem;
+  --color-border: rgb(0 0 0 / 0.1);
+  --color-input: rgb(0 0 0 / 0.1);
+  --color-ring: #a8a29e;
+  --color-chart-1: #e54f10;
+  --color-chart-2: #a8a29e;
+  --color-chart-3: #78716c;
+  --color-chart-4: #d6d3d1;
+  --color-chart-5: #44403c;
+
+  /* The hairline that stands in for a border on a field or a panel. */
+  --shadow-field: 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.04);
 }
 
 @layer base {
+  /* Tailwind draws a bare `border` in the text colour; every border on the
+     page is a hairline instead. */
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-border);
+  }
+
   body {
-    @apply bg-background text-foreground;
-    font-family:
-      "Inter",
-      system-ui,
-      -apple-system,
-      "Segoe UI",
-      Roboto,
-      Helvetica,
-      Arial,
-      sans-serif;
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+
+  /* Figures in a headline stand on the baseline at one height, as they do in
+     the body type. */
+  .font-serif {
+    font-variant-numeric: lining-nums;
   }
 }

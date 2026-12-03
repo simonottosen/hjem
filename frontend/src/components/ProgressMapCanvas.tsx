@@ -27,7 +27,7 @@ export const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
 
 maplibregl.setWorkerUrl(workerUrl);
 
-const ORANGE = "#f97316";
+const ORANGE = "#e54f10";
 const DOT_RADIUS = 2.6;
 const DOT_OPACITY = 0.85;
 // Entering dots start larger and transparent, then settle. Restrained on

@@ -30,9 +30,9 @@ interface SearchFormProps {
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
-    <section className="space-y-2">
-      <h2 className="flex items-center gap-2 text-sm font-medium">
-        <span className="flex size-5 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">
+    <section className="space-y-3">
+      <h2 className="flex items-center gap-2 font-semibold">
+        <span className="flex size-6 items-center justify-center rounded-full bg-secondary text-xs font-medium text-secondary-foreground">
           {n}
         </span>
         {title}
@@ -101,11 +101,11 @@ export function SearchForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} className="space-y-8">
       <Step n={1} title="Find boligen">
         {picked ? (
-          <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2">
-            <MapPin className="size-4 shrink-0 text-primary" />
+          <div className="flex items-center gap-2 rounded-full bg-secondary py-1.5 pl-4 pr-1.5">
+            <MapPin className="size-4 shrink-0 text-chart-1" />
             <span className="min-w-0 flex-1 text-sm font-medium">{query}</span>
             <Button type="button" variant="ghost" size="sm" disabled={isLoading} onClick={() => setChanging(true)}>
               Skift
@@ -140,8 +140,8 @@ export function SearchForm({
                 disabled={isLoading}
                 onClick={() => onModeChange(m.mode)}
                 className={cn(
-                  "flex flex-col items-start gap-1 rounded-md border p-3 text-left transition-colors disabled:opacity-50",
-                  mode === m.mode ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted/50"
+                  "flex flex-col items-start gap-1 rounded-2xl p-4 text-left transition-[background-color,box-shadow] disabled:opacity-50",
+                  mode === m.mode ? "bg-secondary ring-[1.5px] ring-foreground" : "shadow-field hover:bg-secondary/60"
                 )}
               >
                 <span className="flex items-center gap-2 text-sm font-medium">
@@ -154,7 +154,7 @@ export function SearchForm({
           </div>
 
           {mode === "radius" ? (
-            <div role="radiogroup" aria-label="Søgeradius" className="grid grid-cols-4 gap-1 rounded-md bg-muted p-1">
+            <div role="radiogroup" aria-label="Søgeradius" className="grid grid-cols-4 gap-1 rounded-full bg-muted p-1">
               {RANGES.map((r) => (
                 <button
                   key={r}
@@ -164,9 +164,9 @@ export function SearchForm({
                   disabled={isLoading}
                   onClick={() => onRangeChange(r)}
                   className={cn(
-                    "rounded px-2 py-1.5 text-sm transition-colors disabled:opacity-50",
+                    "rounded-full px-2 py-1.5 text-sm transition-colors disabled:opacity-50",
                     range === r
-                      ? "bg-background font-medium text-foreground shadow-xs"
+                      ? "bg-primary font-medium text-primary-foreground"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -219,7 +219,7 @@ export function SearchForm({
       )}
 
       {picked && (
-        <Button type="submit" className="w-full" disabled={isLoading || !canSearch}>
+        <Button type="submit" size="lg" className="w-full" disabled={isLoading || !canSearch}>
           <Search />
           Søg
         </Button>

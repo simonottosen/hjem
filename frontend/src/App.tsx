@@ -23,10 +23,11 @@ import { ErrorAlert } from "@/components/ErrorAlert";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { StoredResultBanner } from "@/components/StoredResultBanner";
 import { ShareButton } from "@/components/ShareButton";
+import { Divider } from "@/components/Divider";
 
 function Footer() {
   return (
-    <footer className="border-t mt-8 py-4 text-center text-xs text-muted-foreground">
+    <footer className="pt-16 pb-8 text-center text-xs text-faint">
       <p>
         Lavet af Simon Ottosen, baseret på det oprindelige arbejde af Thomas Panum
       </p>
@@ -34,7 +35,7 @@ function Footer() {
         href="https://github.com/simonottosen/hjem"
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 mt-1 hover:text-foreground transition-colors"
+        className="mt-1 inline-flex items-center gap-1 transition-colors hover:text-foreground"
       >
         <ExternalLink className="size-3" />
         github.com/simonottosen/hjem
@@ -58,7 +59,7 @@ function LinkProblemNotice({
   retrying: boolean;
 }) {
   return (
-    <div role="alert" className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+    <div role="alert" className="space-y-2 rounded-2xl bg-secondary px-4 py-3 text-sm text-body">
       {problem === "failed" ? (
         <>
           <p>
@@ -302,17 +303,20 @@ export default function App() {
       // Near the top on a phone, where a centred box would sit under the
       // keyboard together with the address list that opens below it.
       <div className="min-h-screen bg-background flex items-start sm:items-center justify-center px-4">
-        <div className="w-full max-w-lg space-y-6 py-10">
-          <div className="text-center space-y-2">
-            <h1 className="text-3xl font-bold tracking-tight">Hjem</h1>
-            <p className="text-muted-foreground">
-              Prisanalyse af danske boliger baseret på historiske salgsdata fra Boliga
-              og vurderinger fra Dingeo.
-            </p>
-            <p className="text-sm text-muted-foreground">
-              Find boligen, vælg området omkring den, og se salgspriser,
-              kvadratmeterpriser og estimeret værdi.
-            </p>
+        <div className="w-full max-w-[540px] space-y-10 py-10 sm:py-16">
+          <div className="space-y-6 text-center">
+            <Divider />
+            <h1 className="font-serif text-[50px] leading-none tracking-[-0.025em]">Hjem</h1>
+            <div className="mx-auto max-w-[400px] space-y-3">
+              <p className="text-lg leading-[26px] text-muted-foreground">
+                Prisanalyse af danske boliger baseret på historiske salgsdata fra Boliga
+                og vurderinger fra Dingeo.
+              </p>
+              <p className="text-sm text-faint">
+                Find boligen, vælg området omkring den, og se salgspriser,
+                kvadratmeterpriser og estimeret værdi.
+              </p>
+            </div>
           </div>
           {linkProblem && (
             <LinkProblemNotice
@@ -337,7 +341,7 @@ export default function App() {
     <div className="min-h-screen bg-background">
       <div className="mx-auto max-w-7xl px-4 py-4 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-          <h1 className="shrink-0 text-lg font-bold tracking-tight">Hjem</h1>
+          <h1 className="shrink-0 font-serif text-2xl leading-none tracking-[-0.02em]">Hjem</h1>
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <p className="min-w-0 flex-1 truncate text-sm">
               {searched && (
@@ -369,7 +373,7 @@ export default function App() {
         </div>
 
         {formOpen && (
-          <div className="max-w-2xl rounded-lg border p-4">
+          <div className="max-w-[540px] rounded-2xl p-5 shadow-field">
             <SearchForm {...searchFormProps} />
           </div>
         )}
@@ -391,7 +395,7 @@ export default function App() {
         {!isLoading && !error && data && storedAt && <StoredResultBanner createdAt={storedAt} />}
 
         {!isLoading && !error && foundNoSales && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <div className="rounded-2xl bg-secondary px-4 py-3 text-sm text-body">
             Ingen sammenlignelige salg fundet i området.{" "}
             {searched?.area ? "Prøv at tegne et større område." : "Prøv at søge med en større radius."}
           </div>

@@ -5,7 +5,7 @@ import { formatDate } from "@/lib/formatting";
 // the page says so: its sales and estimates look exactly like today's.
 export function StoredResultBanner({ createdAt }: { createdAt: string }) {
   return (
-    <div className="rounded-lg border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
+    <div className="rounded-2xl bg-secondary px-4 py-3 text-sm text-muted-foreground">
       <div className="flex items-start gap-2">
         <History className="size-4 mt-0.5 shrink-0" />
         <p>

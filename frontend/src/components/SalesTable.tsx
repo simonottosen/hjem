@@ -201,7 +201,7 @@ export function SalesTable({
     return (
       <span
         className={`inline-flex items-center gap-0.5 font-medium ${
-          vsAvg >= 0 ? "text-emerald-600" : "text-red-500"
+          vsAvg >= 0 ? "text-foreground" : "text-muted-foreground"
         }`}
       >
         {vsAvg >= 0 ? (

@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { locateAddress, type LocatedAddress } from "@/lib/api";
 import { bbox, checkArea, MAX_VERTICES, roundRing, simplify, trimLasso, type LonLat } from "@/lib/area";
 
-const ORANGE = "#f97316";
+const ORANGE = "#e54f10";
 const AREA_FILL = "hjem-area";
 const AREA_LINE = "hjem-area-line";
 // Closer samples add nothing simplification would not take out again, and a
@@ -247,7 +247,7 @@ export function AreaPickerCanvas({ query, area, onAreaChange }: AreaPickerProps)
 
   return (
     <div className="space-y-1">
-      <div className="relative h-[320px] overflow-hidden rounded-md border sm:h-[420px]">
+      <div className="relative h-[320px] overflow-hidden rounded-2xl shadow-field sm:h-[420px]">
         <div ref={containerRef} className="size-full" />
         {drawing && (
           // Laid over the map rather than listening on its canvas, so while it
@@ -280,7 +280,7 @@ export function AreaPickerCanvas({ query, area, onAreaChange }: AreaPickerProps)
               <Button type="button" size="sm" variant="outline" className="pointer-events-auto" onClick={stopDrawing}>
                 Annuller
               </Button>
-              <span className="rounded-md bg-background/90 px-2 py-1 text-xs shadow-xs">
+              <span className="rounded-lg bg-background/90 px-2 py-1 text-xs shadow-field">
                 Tegn rundt om området
               </span>
             </>

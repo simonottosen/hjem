@@ -75,7 +75,7 @@ function TooltipContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
-          "z-50 w-fit rounded-md bg-foreground px-3 py-1.5 text-xs text-background animate-in fade-in-0 zoom-in-95",
+          "z-50 w-fit rounded-lg bg-foreground px-3 py-1.5 text-xs text-background animate-in fade-in-0 zoom-in-95",
           className
         )}
         {...props}
