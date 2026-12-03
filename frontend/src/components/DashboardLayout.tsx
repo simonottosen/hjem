@@ -1,9 +1,10 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { LookupResponse } from "@/lib/types";
 import type { LonLat } from "@/lib/area";
-import { computeAdjustedEstimate, type ConditionAnswers } from "@/lib/compute";
+import { computeAdjustedEstimate } from "@/lib/compute";
 import { MetricsRow } from "./MetricsRow";
 import { NeighbourComparison } from "./NeighbourComparison";
+import type { HomeAnswers } from "./ConditionPicker";
 import { PriceScatterChart } from "./PriceScatterChart";
 import { SqMeterLineChart } from "./SqMeterLineChart";
 import { SalesTable } from "./SalesTable";
@@ -54,8 +55,8 @@ interface DashboardLayoutProps {
   range: number;
   area: LonLat[] | null;
   excludedAddrs: Set<number>;
-  condition: ConditionAnswers;
-  onConditionChange: (value: ConditionAnswers) => void;
+  condition: HomeAnswers;
+  onConditionChange: (value: HomeAnswers) => void;
   onToggleExcluded: (addrIdx: number) => void;
   onExcludeMany: (addrIdxs: number[]) => void;
   onIncludeMany: (addrIdxs: number[]) => void;

@@ -317,7 +317,7 @@ Dingeo aggregates valuations from multiple external models including the Danish 
 
 ### Adjusted for the home itself
 
-The comps estimate says what the neighbours sell for and nothing about the searched home. The indexed purchase price ("Simpel m²-pris") says the opposite: that the gap the home had to its neighbours on the day it was bought is permanent. "Justeret for din bolig" lies between the two, and takes two optional answers about the home's condition (1 "Dårlig" to 5 "Som ny"), at purchase and today.
+The comps estimate says what the neighbours sell for and nothing about the searched home. The indexed purchase price ("Simpel m²-pris") says the opposite: that the gap the home had to its neighbours on the day it was bought is permanent. "Justeret for din boligs stand" lies between the two, and takes optional answers about the home's condition (1 "Dårlig" to 5 "Som ny"). The page first asks whether the home is the user's own ("Ejer du boligen?"): an owner is asked about its condition at purchase and today, anyone else only about today, since someone checking a price cannot know what the home was like when it was last sold. Until that is answered, no condition is asked.
 
 Everything is in log price per m²:
 
@@ -333,7 +333,9 @@ value    = comps estimate today · exp(premium) · m²
 - With no answers the value is the comps estimate moved 30 % of the way, in log terms, towards the indexed purchase price. With no ordinary sale of the home on record, only today's condition counts, and the line appears once it is answered.
 - The range is the comps' spread, narrowed by `√(1 − 0.3²)` when a purchase is known.
 
-The answers are kept in the link as `c0` and `c1` and change no lookup, so they can be changed with the result showing. The card "Din bolig mod naboerne" shows how the figure is made.
+Without an answer about the condition at purchase, as for anyone but the owner, `step(then)` is 0: the gap at the last sale is kept at 30 % with none of it put down to condition.
+
+The answers are kept in the link as `o` (owner, `1` or `0`), `c0` and `c1` and change no lookup, so they can be changed with the result showing. `c0` is kept only beside `o=1`, and a link from before the ownership question, with `c0` or `c1` and no `o=`, is read as the owner's. The card "Din bolig mod naboerne" asks the same questions and shows how the figure is made; for a non-owner it labels the sale as the last one ("Seneste salg") rather than the purchase.
 
 Where the two constants come from:
 

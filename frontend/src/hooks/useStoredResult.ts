@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { StoredLookup } from "@/lib/types";
 import { fetchStoredResult } from "@/lib/api";
 import { checkArea, decodePolyline, encodePolyline, type LonLat } from "@/lib/area";
-import type { ConditionAnswers } from "@/lib/compute";
+import { answerOwner, type HomeAnswers } from "@/components/ConditionPicker";
 
 // A search as a link carries it. The radius is optional: a link typed or
 // pasted by hand with only an address still works, on the form's default. An
@@ -35,26 +35,40 @@ function drawnArea(value: string | null): LonLat[] | undefined {
   return ring && checkArea(ring) === null ? ring : undefined;
 }
 
-// The condition answers ride along in the link as c0 (when bought) and c1
-// (today), each 1 to 5, so that a link shows the figures its sender saw. They
-// are not part of the search: they change no lookup, and can be changed on a
-// result without a new one.
+// The condition answers ride along in the link as o (whether the one answering
+// owns the home, 1 or 0), c0 (when bought) and c1 (today), each 1 to 5, so
+// that a link shows the figures its sender saw. They are not part of the
+// search: they change no lookup, and can be changed on a result without a new
+// one.
 function conditionAnswer(value: string | null): number | undefined {
   return value !== null && /^[1-5]$/.test(value) ? Number(value) : undefined;
 }
 
-export function readConditionAnswers(search: string): ConditionAnswers {
+// c0 is read only beside o=1, as the page only asks an owner for it. A link
+// from before the ownership question has c0 or c1 and no o=. Both questions
+// were put to the owner then, so such a link is read as an owner's: it keeps
+// showing the figures it was sent with, and its at-purchase answer still
+// counts. With no answers at all, or an o= the page never writes, the
+// question is unanswered, and as on the page, nothing else is: an answer
+// there is no question on screen for would move the estimate unseen.
+export function readConditionAnswers(search: string): HomeAnswers {
   const params = new URLSearchParams(search);
-  return { then: conditionAnswer(params.get("c0")), today: conditionAnswer(params.get("c1")) };
+  const then = conditionAnswer(params.get("c0"));
+  const today = conditionAnswer(params.get("c1"));
+  const o = params.get("o");
+  const owner = o === "1" ? true : o === "0" ? false : o === null && (then || today) ? true : undefined;
+  return answerOwner({ then, today }, owner);
 }
 
-function setConditionAnswers(params: URLSearchParams, answers: ConditionAnswers) {
-  if (answers.then) params.set("c0", String(answers.then));
+function setConditionAnswers(params: URLSearchParams, answers: HomeAnswers) {
+  if (answers.owner !== undefined) params.set("o", answers.owner ? "1" : "0");
+  if (answers.owner && answers.then) params.set("c0", String(answers.then));
   if (answers.today) params.set("c1", String(answers.today));
 }
 
-export function writeConditionAnswers(answers: ConditionAnswers) {
+export function writeConditionAnswers(answers: HomeAnswers) {
   const params = new URLSearchParams(window.location.search);
+  params.delete("o");
   params.delete("c0");
   params.delete("c1");
   setConditionAnswers(params, answers);

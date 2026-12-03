@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { SearchForm, type AreaMode } from "./SearchForm";
 import type { LonLat } from "@/lib/area";
-import type { ConditionAnswers } from "@/lib/compute";
+import type { HomeAnswers } from "./ConditionPicker";
 
 // The address list and the map have tests of their own; here they only need
 // to hand back an address and to be there or not.
@@ -45,7 +45,7 @@ function Harness({
   const [range, setRange] = useState("250");
   const [mode, setMode] = useState<AreaMode>(initialMode);
   const [area, setArea] = useState<LonLat[] | null>(initialArea);
-  const [condition, setCondition] = useState<ConditionAnswers>({});
+  const [condition, setCondition] = useState<HomeAnswers>({});
   return (
     <SearchForm
       query={query}
@@ -67,6 +67,8 @@ function Harness({
 const searchButton = () => screen.getByRole("button", { name: "Søg" }) as HTMLButtonElement;
 const radii = () => screen.queryByRole("radiogroup", { name: "Søgeradius" });
 const option = (name: string) => screen.getByRole("radio", { name: new RegExp(name) });
+const ownerAnswer = (name: "Ja" | "Nej") =>
+  within(screen.getByRole("radiogroup", { name: "Ejer du boligen?" })).getByRole("radio", { name });
 
 it("asks for the address first, and for the area once one is picked", () => {
   render(<Harness initialQuery="" />);
@@ -143,10 +145,11 @@ it("searches a drawn area once there is one, and gives the radius back on reques
   expect(searchButton().disabled).toBe(false);
 });
 
-// The condition questions are the owner's to answer or leave. Neither holds
-// the search back, and an answer can be taken back by pressing it again.
+// The condition questions are the user's to answer or leave. None holds the
+// search back, and an answer can be taken back by pressing it again.
 it("asks for the home's condition without waiting for an answer", () => {
   render(<Harness />);
+  fireEvent.click(ownerAnswer("Ja"));
   const then = within(screen.getByRole("radiogroup", { name: "Da du købte den" }));
   const today = within(screen.getByRole("radiogroup", { name: "I dag, inkl. det du har renoveret" }));
   expect(searchButton().disabled).toBe(false);
@@ -161,5 +164,37 @@ it("asks for the home's condition without waiting for an answer", () => {
   fireEvent.click(then.getByRole("radio", { name: "Slidt" }));
 
   expect(then.getByRole("radio", { name: "Slidt" }).getAttribute("aria-checked")).toBe("false");
+  expect(searchButton().disabled).toBe(false);
+});
+
+// Only an owner knows what the home was like when bought. Until it is said
+// whose home it is, no condition question is asked; someone else is asked only
+// about today.
+it("asks whether the home is the user's own before its condition", () => {
+  render(<Harness />);
+  expect(screen.queryByRole("radiogroup", { name: /Da du købte den|I dag|Standen i dag/ })).toBeNull();
+  expect(searchButton().disabled).toBe(false);
+
+  fireEvent.click(ownerAnswer("Ja"));
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "Da du købte den" })).getByRole("radio", { name: "Slidt" }));
+  fireEvent.click(
+    within(screen.getByRole("radiogroup", { name: "I dag, inkl. det du har renoveret" })).getByRole("radio", { name: "God" })
+  );
+
+  fireEvent.click(ownerAnswer("Nej"));
+  expect(screen.queryByRole("radiogroup", { name: "Da du købte den" })).toBeNull();
+  const today = within(screen.getByRole("radiogroup", { name: "Standen i dag" }));
+  expect(today.getByRole("radio", { name: "God" }).getAttribute("aria-checked")).toBe("true");
+
+  // Back to Ja, the at-purchase answer is not there to come back: "Nej" took
+  // it out.
+  fireEvent.click(ownerAnswer("Ja"));
+  const then = within(screen.getByRole("radiogroup", { name: "Da du købte den" }));
+  expect(then.getByRole("radio", { name: "Slidt" }).getAttribute("aria-checked")).toBe("false");
+
+  // Taking the ownership answer back takes the questions away again.
+  fireEvent.click(ownerAnswer("Ja"));
+  expect(ownerAnswer("Ja").getAttribute("aria-checked")).toBe("false");
+  expect(screen.queryByRole("radiogroup", { name: /Da du købte den|I dag|Standen i dag/ })).toBeNull();
   expect(searchButton().disabled).toBe(false);
 });

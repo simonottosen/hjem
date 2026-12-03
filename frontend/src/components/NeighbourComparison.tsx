@@ -1,7 +1,7 @@
-import { OWN_GAP_WEIGHT, type AdjustedEstimate, type ConditionAnswers } from "@/lib/compute";
+import { OWN_GAP_WEIGHT, type AdjustedEstimate } from "@/lib/compute";
 import { formatDKK, formatDate } from "@/lib/formatting";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { CONDITIONS, ConditionPicker } from "./ConditionPicker";
+import { answerOwner, CONDITIONS, ConditionPicker, OwnerPicker, type HomeAnswers } from "./ConditionPicker";
 
 interface NeighbourComparisonProps {
   // Null while there is nothing to adjust by: no sale of the home and no
@@ -9,8 +9,8 @@ interface NeighbourComparisonProps {
   estimate: AdjustedEstimate | null;
   // What the comparable neighbours alone say the home is worth today.
   typical: number;
-  condition: ConditionAnswers;
-  onConditionChange: (value: ConditionAnswers) => void;
+  condition: HomeAnswers;
+  onConditionChange: (value: HomeAnswers) => void;
 }
 
 // "18 % under", for a difference in log price.
@@ -41,12 +41,16 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 // The home held against its comparable neighbours twice: on the day it was
 // bought and today. It answers what the estimates above cannot: whether the
 // home was bought cheap and has been lifted past its neighbours, or bought
-// well and has slipped behind them. The two condition questions from the
-// search are here again, because they change no lookup and so can be answered
-// or changed with the result showing.
+// well and has slipped behind them. The questions from the search are here
+// again, because they change no lookup and so can be answered or changed with
+// the result showing, and in the same order: whether the home is the user's
+// own first. Only its owner bought it, so for anyone else the sale is just the
+// last one on record, and there is no condition at purchase to ask about.
 export function NeighbourComparison({ estimate, typical, condition, onConditionChange }: NeighbourComparisonProps) {
   const purchase = estimate?.purchase ?? null;
   const kept = Math.round(OWN_GAP_WEIGHT * 100);
+  const owner = condition.owner;
+  const atSale = owner ? "ved købet" : "ved seneste salg";
 
   return (
     <Card>
@@ -54,23 +58,29 @@ export function NeighbourComparison({ estimate, typical, condition, onConditionC
         <CardTitle className="text-sm">Din bolig mod naboerne</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        <OwnerPicker value={owner} onChange={(o) => onConditionChange(answerOwner(condition, o))} />
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             {purchase ? (
               <>
                 <div>
-                  <p className="text-xs text-muted-foreground">Ved købet · {formatDate(purchase.when)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {owner ? "Ved købet" : "Seneste salg"} · {formatDate(purchase.when)}
+                  </p>
                   <p className="text-lg font-bold">{formatDKK(purchase.amount)}</p>
                   <p className="text-xs text-muted-foreground">
                     {against(Math.log(purchase.amount / purchase.typical))} sammenlignelige naboer dengang (~
                     {formatDKK(purchase.typical)}) · dyrere end {share(purchase.shareBelow)} af dem
                   </p>
                 </div>
-                <ConditionPicker
-                  label="Stand ved købet"
-                  value={condition.then}
-                  onChange={(then) => onConditionChange({ ...condition, then })}
-                />
+                {owner && (
+                  <ConditionPicker
+                    label="Stand ved købet"
+                    value={condition.then}
+                    onChange={(then) => onConditionChange({ ...condition, then })}
+                  />
+                )}
               </>
             ) : (
               <p className="text-sm text-muted-foreground">
@@ -90,23 +100,27 @@ export function NeighbourComparison({ estimate, typical, condition, onConditionC
                     {against(estimate.premium)} sammenlignelige naboer (~{formatDKK(estimate.typical)}) · dyrere end{" "}
                     {share(estimate.shareBelow)} af dem
                   </>
+                ) : owner === undefined ? (
+                  "Det, sammenlignelige naboer sælges for. Svar ovenfor for at justere for standen."
                 ) : (
                   "Det, sammenlignelige naboer sælges for. Angiv standen for at justere."
                 )}
               </p>
             </div>
-            <ConditionPicker
-              label="Stand i dag, inkl. det du har renoveret"
-              value={condition.today}
-              onChange={(today) => onConditionChange({ ...condition, today })}
-            />
+            {owner !== undefined && (
+              <ConditionPicker
+                label={owner ? "Stand i dag, inkl. det du har renoveret" : "Standen i dag"}
+                value={condition.today}
+                onChange={(today) => onConditionChange({ ...condition, today })}
+              />
+            )}
           </div>
         </div>
 
         {estimate && (
           <div className="space-y-2 border-t pt-3 text-sm">
             <dl className="max-w-md space-y-1">
-              {purchase && <Row label="Forskel til naboerne ved købet" value={signed(purchase.gap)} />}
+              {purchase && <Row label={`Forskel til naboerne ${atSale}`} value={signed(purchase.gap)} />}
               {purchase && condition.then && (
                 <Row
                   label={`Heraf stand ved købet (${CONDITIONS[condition.then - 1]})`}
@@ -114,7 +128,10 @@ export function NeighbourComparison({ estimate, typical, condition, onConditionC
                 />
               )}
               {purchase && (
-                <Row label={`Regnes for varigt (${kept} % af resten)`} value={signed(estimate.kept)} />
+                <Row
+                  label={`Regnes for varigt (${kept} % af ${condition.then ? "resten" : "forskellen"})`}
+                  value={signed(estimate.kept)}
+                />
               )}
               {condition.today && (
                 <Row
@@ -137,8 +154,8 @@ export function NeighbourComparison({ estimate, typical, condition, onConditionC
             )}
             <p className="text-xs text-muted-foreground">
               {purchase &&
-                `${kept} % af forskellen ved købet regnes for varig: beliggenhed, grund og indretning. Resten er stand og tilfældigheder i den ene handel. `}
-              {purchase?.capped && "Forskellen ved købet er usædvanligt stor og tæller kun med op til en grænse. "}
+                `${kept} % af forskellen ${atSale} regnes for varig: beliggenhed, grund og indretning. Resten er stand og tilfældigheder i den ene handel. `}
+              {purchase?.capped && `Forskellen ${atSale} er usædvanligt stor og tæller kun med op til en grænse. `}
               Standen er sat i forhold til andre boliger i området, og et trin vejer mere, jo mere priserne på de
               sammenlignelige boliger spreder sig. Den er ikke registreret nogen steder, så dens betydning er et skøn.
             </p>

@@ -33,11 +33,12 @@ it("shows the home against its neighbours at purchase and today, and how the fig
     <NeighbourComparison
       estimate={RENOVATED}
       typical={4_000_000}
-      condition={{ then: 2, today: 4 }}
+      condition={{ owner: true, then: 2, today: 4 }}
       onConditionChange={vi.fn()}
     />
   );
 
+  expect(screen.getByText(/^Ved købet · /)).toBeTruthy();
   expect(screen.getByText("2.460.000 kr")).toBeTruthy();
   expect(screen.getByText(/18 % under sammenlignelige naboer dengang/)).toBeTruthy();
   expect(screen.getByText(/dyrere end 20 % af dem/)).toBeTruthy();
@@ -58,7 +59,7 @@ it("hands a changed answer on, keeping the other", () => {
     <NeighbourComparison
       estimate={RENOVATED}
       typical={4_000_000}
-      condition={{ then: 2, today: 4 }}
+      condition={{ owner: true, then: 2, today: 4 }}
       onConditionChange={onConditionChange}
     />
   );
@@ -67,17 +68,88 @@ it("hands a changed answer on, keeping the other", () => {
     within(screen.getByRole("radiogroup", { name: "Stand ved købet" })).getByRole("radio", { name: "Dårlig" })
   );
 
-  expect(onConditionChange).toHaveBeenCalledWith({ then: 1, today: 4 });
+  expect(onConditionChange).toHaveBeenCalledWith({ owner: true, then: 1, today: 4 });
 });
 
 // A home with no sale of its own has no purchase to answer for, and until its
 // condition today is given there is nothing to adjust: what is shown is the
 // neighbours' figure, and the one question that can be asked.
 it("asks only for the condition today when the home has no sale", () => {
-  render(<NeighbourComparison estimate={null} typical={4_000_000} condition={{}} onConditionChange={vi.fn()} />);
+  render(
+    <NeighbourComparison estimate={null} typical={4_000_000} condition={{ owner: true }} onConditionChange={vi.fn()} />
+  );
 
   expect(screen.getByText("~4.000.000 kr")).toBeTruthy();
   expect(screen.queryByRole("radiogroup", { name: "Stand ved købet" })).toBeNull();
   expect(screen.getByRole("radiogroup", { name: "Stand i dag, inkl. det du har renoveret" })).toBeTruthy();
   expect(screen.queryByText("I dag i forhold til naboerne")).toBeNull();
+});
+
+// Someone checking the price of a home that is not theirs knows only what it
+// is like now. Its sale is still a fact about it, but it is the last sale, not
+// their purchase.
+it("shows a non-owner the last sale, and asks only for the condition today", () => {
+  render(
+    <NeighbourComparison
+      estimate={{ ...RENOVATED, conditionThen: 0 }}
+      typical={4_000_000}
+      condition={{ owner: false, today: 4 }}
+      onConditionChange={vi.fn()}
+    />
+  );
+
+  const owner = within(screen.getByRole("radiogroup", { name: "Ejer du boligen?" }));
+  expect(owner.getByRole("radio", { name: "Nej" }).getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByText(/^Seneste salg · /)).toBeTruthy();
+  expect(screen.queryByText(/Ved købet/)).toBeNull();
+  expect(screen.getByText("2.460.000 kr")).toBeTruthy();
+  expect(screen.queryByRole("radiogroup", { name: "Stand ved købet" })).toBeNull();
+  expect(screen.getByRole("radiogroup", { name: "Standen i dag" })).toBeTruthy();
+  expect(screen.getByText("Forskel til naboerne ved seneste salg")).toBeTruthy();
+  expect(screen.queryByText(/Heraf stand ved købet/)).toBeNull();
+  // Nothing is taken off the gap first, so there is no "rest" of it.
+  expect(screen.getByText("Regnes for varigt (30 % af forskellen)")).toBeTruthy();
+  expect(screen.getByText(/30 % af forskellen ved seneste salg regnes for varig/)).toBeTruthy();
+});
+
+// Until it is known whose home it is, there is no condition question to ask,
+// but the figures from the sale on record stand.
+it("asks whose home it is before any condition question", () => {
+  const onConditionChange = vi.fn();
+  render(
+    <NeighbourComparison
+      estimate={{ ...RENOVATED, conditionThen: 0, conditionToday: 0 }}
+      typical={4_000_000}
+      condition={{}}
+      onConditionChange={onConditionChange}
+    />
+  );
+
+  expect(screen.queryByRole("radiogroup", { name: /Stand/ })).toBeNull();
+  expect(screen.getByText(/^Seneste salg · /)).toBeTruthy();
+  expect(screen.getByText("~4.215.166 kr")).toBeTruthy();
+
+  fireEvent.click(
+    within(screen.getByRole("radiogroup", { name: "Ejer du boligen?" })).getByRole("radio", { name: "Ja" })
+  );
+  expect(onConditionChange).toHaveBeenCalledWith({ owner: true });
+});
+
+// Saying the home is not one's own takes back an answer only an owner could
+// give.
+it("drops the condition at purchase when the answer turns to Nej", () => {
+  const onConditionChange = vi.fn();
+  render(
+    <NeighbourComparison
+      estimate={RENOVATED}
+      typical={4_000_000}
+      condition={{ owner: true, then: 2, today: 4 }}
+      onConditionChange={onConditionChange}
+    />
+  );
+
+  fireEvent.click(
+    within(screen.getByRole("radiogroup", { name: "Ejer du boligen?" })).getByRole("radio", { name: "Nej" })
+  );
+  expect(onConditionChange).toHaveBeenCalledWith({ owner: false, today: 4 });
 });
