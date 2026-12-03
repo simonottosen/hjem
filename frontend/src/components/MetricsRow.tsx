@@ -91,7 +91,7 @@ export function MetricsRow({ data, adjusted }: MetricsRowProps) {
   // A last sale of the house before the one there now is shown, but no
   // estimate is measured against it: "+199 %" over the old house's price says
   // nothing about the new one.
-  const lastBeforeBuilt = !!lastSale && !!primary && soldBeforeBuilt(lastSale, primary);
+  const lastBeforeBuilt = !!lastSale && !!primary && soldBeforeBuilt(lastSale, primary, data.sqmeters.global);
   const pricedSale = lastBeforeBuilt ? undefined : lastSale;
 
   const salePctChange = useMemo(() => {
@@ -200,7 +200,7 @@ export function MetricsRow({ data, adjusted }: MetricsRowProps) {
                 <p className="text-xs text-muted-foreground">
                   Seneste salg {formatDate(lastSale.when)}
                   {lastBeforeBuilt ? (
-                    <span>, før det nuværende hus blev opført ({lastSale.build_year || primary.built_year})</span>
+                    <span>, før det nuværende hus fra {lastSale.build_year || primary.built_year}</span>
                   ) : primary?.building_size > 0 && (
                     <span>
                       {" "}({Math.round(lastSale.amount / primary.building_size).toLocaleString("da-DK")} kr/m²)

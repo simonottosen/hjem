@@ -162,20 +162,70 @@ func TestAdjustedPremium(t *testing.T) {
 		{"never sold, good now", false, 0, 4, 0.0861},
 		{"never sold, no answer", false, 3, 0, 0},
 	} {
-		if got := AdjustedPremium(spread, gap, c.hasOwnSale, c.then, c.today); math.Abs(got-c.want) > 5e-4 {
+		if got := AdjustedPremium(spread, gap, c.hasOwnSale, c.then, c.today, -1, -1); math.Abs(got-c.want) > 5e-4 {
 			t.Errorf("%s: premium = %.4f, want %.4f", c.name, got, c.want)
 		}
 	}
 
 	// A gap beyond the bound counts as the bound, and a spread outside its
 	// limits as the limit.
-	if got := AdjustedPremium(spread, -2, true, 0, 0); math.Abs(got+0.15) > 1e-9 {
+	if got := AdjustedPremium(spread, -2, true, 0, 0, -1, -1); math.Abs(got+0.15) > 1e-9 {
 		t.Errorf("clamped gap: premium = %v, want -0.15", got)
 	}
-	if got := AdjustedPremium(0.9, 0, false, 0, 5); math.Abs(got-1.755*0.5*0.25) > 1e-9 {
+	if got := AdjustedPremium(0.9, 0, false, 0, 5, -1, -1); math.Abs(got-1.755*0.5*0.25) > 1e-9 {
 		t.Errorf("wide spread: premium = %v, want the step at the upper limit", got)
 	}
-	if got := AdjustedPremium(0.01, 0, false, 0, 5); math.Abs(got-1.755*0.5*0.08) > 1e-9 {
+	if got := AdjustedPremium(0.01, 0, false, 0, 5, -1, -1); math.Abs(got-1.755*0.5*0.08) > 1e-9 {
 		t.Errorf("narrow spread: premium = %v, want the step at the lower limit", got)
+	}
+}
+
+// The measured premium of a young house, used when its condition is not
+// given: compute.test.ts asserts the same numbers.
+func TestAgePremium(t *testing.T) {
+	for age, want := range map[int]float64{-1: 0, 0: 0.058, 5: 0.058, 6: 0.036, 10: 0.036, 15: 0.026, 25: 0.012, 26: 0} {
+		if got := AgePremium(age); got != want {
+			t.Errorf("AgePremium(%d) = %v, want %v", age, got, want)
+		}
+	}
+
+	gap := math.Log(0.82)
+	// Built four years ago, never sold: the age alone lifts it.
+	if got := AdjustedPremium(0.2, 0, false, 0, 0, -1, 4); math.Abs(got-0.058) > 1e-9 {
+		t.Errorf("young, unanswered: premium = %v, want 0.058", got)
+	}
+	// An answer replaces the age.
+	if got := AdjustedPremium(0.2, 0, false, 0, 3, -1, 4); got != 0 {
+		t.Errorf("young, answered Middel: premium = %v, want 0", got)
+	}
+	// Bought new (age 1) and now 12: the age explains 0.058 of the purchase
+	// gap, and is worth 0.026 today.
+	want := 0.026 + OwnGapWeight*(gap-0.058)
+	if got := AdjustedPremium(0.2, gap, true, 0, 0, 1, 12); math.Abs(got-want) > 1e-9 {
+		t.Errorf("bought new: premium = %v, want %v", got, want)
+	}
+}
+
+// A sale in its house's build year far under the year's level is the plot's,
+// and no comp; one at a new house's price is.
+func TestSoldAsPlotIsLeftOut(t *testing.T) {
+	at := func(lat float64) *Address {
+		return &Address{Latitude: 12.5683, Longtitude: lat,
+			BoligaBuildingSize: 100, BoligaRooms: 3, BoligaBuiltYear: 2024}
+	}
+	addrs := []*Address{at(55.6761), at(55.6762), at(55.6763), at(55.6764), at(55.6765)}
+	sale := func(idx, amount int) *JSONSale {
+		return &JSONSale{AddrIndex: idx, Amount: amount, SqMeters: 100, Rooms: 3, BuildYear: 2024,
+			When: time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)}
+	}
+	sales := []*JSONSale{sale(1, 4_000_000), sale(2, 4_000_000), sale(3, 4_000_000), sale(4, 1_000_000)}
+	agg := map[time.Time]Aggregation{time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC): {Mean: 40000, N: 4}}
+
+	b := ComputeCompsBenchmark(addrs[0], addrs, sales, agg, time.Date(2024, 9, 1, 0, 0, 0, 0, time.UTC))
+	if b == nil || len(b.comps) != 3 || math.Abs(b.SqmPrice-40000) > 1e-6 {
+		t.Fatalf("benchmark = %+v, want 40,000 kr/m² from the three houses", b)
+	}
+	if soldAsPlot(sales[0], addrs[1], 40000, 40000) {
+		t.Error("a new house at the year's level was taken for a plot")
 	}
 }

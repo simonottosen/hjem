@@ -75,6 +75,7 @@ const adjusted = {
   kept: 0.1,
   conditionThen: 0,
   conditionToday: 0.02,
+  ageFrom: null,
   shareBelow: 0.7,
   purchase: null,
 };
