@@ -26,8 +26,8 @@ export function answerOwner(answers: HomeAnswers, owner: boolean | undefined): H
 
 function pill(picked: boolean): string {
   return cn(
-    "rounded px-0.5 py-1.5 text-xs transition-colors disabled:opacity-50 sm:text-sm",
-    picked ? "bg-background font-medium text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+    "rounded-full px-0.5 py-1.5 text-xs transition-colors disabled:opacity-50 sm:text-sm",
+    picked ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:text-foreground"
   );
 }
 
@@ -44,7 +44,7 @@ export function ConditionPicker({ label, value, onChange, disabled }: ConditionP
   return (
     <div className="space-y-1">
       <p className="text-sm">{label}</p>
-      <div role="radiogroup" aria-label={label} className="grid grid-cols-5 gap-1 rounded-md bg-muted p-1">
+      <div role="radiogroup" aria-label={label} className="grid grid-cols-5 gap-1 rounded-full bg-muted p-1">
         {CONDITIONS.map((name, i) => (
           <button
             key={name}
@@ -77,7 +77,7 @@ export function OwnerPicker({ value, onChange, disabled }: OwnerPickerProps) {
   return (
     <div className="space-y-1">
       <p className="text-sm">{OWNER_LABEL}</p>
-      <div role="radiogroup" aria-label={OWNER_LABEL} className="grid max-w-xs grid-cols-2 gap-1 rounded-md bg-muted p-1">
+      <div role="radiogroup" aria-label={OWNER_LABEL} className="grid max-w-xs grid-cols-2 gap-1 rounded-full bg-muted p-1">
         {[true, false].map((owner) => (
           <button
             key={String(owner)}

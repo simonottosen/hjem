@@ -111,7 +111,7 @@ export function ProgressBar({ progress }: ProgressBarProps) {
   if (!progress) {
     return (
       <div className="space-y-2">
-        <Progress value={undefined} className="h-3" />
+        <Progress value={undefined} />
         <p className="text-sm text-muted-foreground">Søger...</p>
       </div>
     );
@@ -121,7 +121,6 @@ export function ProgressBar({ progress }: ProgressBarProps) {
     <div className="space-y-2">
       <Progress
         value={Math.round(displayPct)}
-        className="h-3"
       />
       <div className="flex justify-between items-center">
         <p className="text-sm text-muted-foreground">

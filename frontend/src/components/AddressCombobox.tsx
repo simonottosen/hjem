@@ -105,7 +105,7 @@ export function AddressCombobox({ onSelect, disabled, autoFocus }: AddressCombob
 
   return (
     <div className="relative">
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-faint" />
       <Input
         ref={inputRef}
         role="combobox"
@@ -126,12 +126,12 @@ export function AddressCombobox({ onSelect, disabled, autoFocus }: AddressCombob
         autoComplete="off"
         autoFocus={autoFocus}
         disabled={disabled}
-        className="pl-8"
+        className="pl-11"
       />
       {showList && (
-        <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
+        <div className="absolute inset-x-0 top-full z-20 mt-2 overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_12px_32px_rgb(0_0_0/0.1)]">
           {rows.length > 0 ? (
-            <ul id={listId} role="listbox" aria-label="Adresser" className="max-h-72 overflow-y-auto py-1">
+            <ul id={listId} role="listbox" aria-label="Adresser" className="max-h-72 overflow-y-auto py-1.5">
               {rows.map((row, i) => (
                 <li
                   key={row.titel}
@@ -144,7 +144,7 @@ export function AddressCombobox({ onSelect, disabled, autoFocus }: AddressCombob
                   onMouseEnter={() => setActive(i)}
                   onClick={() => pick(row)}
                   className={cn(
-                    "flex cursor-pointer items-center gap-2 px-3 py-2 text-sm",
+                    "flex cursor-pointer items-center gap-2.5 px-4 py-2 text-sm",
                     i === active && "bg-accent text-accent-foreground"
                   )}
                 >
@@ -165,7 +165,7 @@ export function AddressCombobox({ onSelect, disabled, autoFocus }: AddressCombob
               ))}
             </ul>
           ) : (
-            <p id={listId} role="status" className="px-3 py-2 text-sm text-muted-foreground">
+            <p id={listId} role="status" className="px-4 py-3 text-sm text-muted-foreground">
               {listing.state === "loading" && "Søger..."}
               {listing.state === "done" && "Ingen adresser fundet"}
               {listing.state === "error" && <span className="text-destructive">{listing.message}</span>}

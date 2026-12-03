@@ -39,7 +39,7 @@ function PctBadge({ pct }: { pct: number }) {
   return (
     <span
       className={`inline-flex items-center gap-0.5 text-xs font-medium ${
-        positive ? "text-emerald-600" : "text-red-500"
+        positive ? "text-foreground" : "text-muted-foreground"
       }`}
     >
       {positive ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
@@ -343,7 +343,7 @@ export function MetricsRow({ data, adjusted }: MetricsRowProps) {
                           <InfoTip text="Gennemsnit af offentligt tilgængelige vurderinger fra bl.a. Skat, Realkredit, Geomatics AVM og Vertex AI. Kilden svarede ikke denne gang — tallet mangler, og boligen har ikke nødvendigvis ingen offentlig vurdering." />
                         </p>
                         <p className="text-base font-semibold text-muted-foreground inline-flex items-center gap-1.5">
-                          <AlertTriangle className="size-3.5 text-amber-600" />
+                          <AlertTriangle className="size-3.5 text-muted-foreground" />
                           Ikke tilgængelig
                         </p>
                         <p className="text-xs text-muted-foreground">
@@ -404,7 +404,7 @@ export function MetricsRow({ data, adjusted }: MetricsRowProps) {
               </div>
             )}
             {data.warnings && data.warnings.length > 0 && (
-              <p className="text-xs text-amber-600 mt-1 flex items-center gap-1">
+              <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
                 <AlertTriangle className="size-3" />
                 Ufuldstændigt datagrundlag
               </p>

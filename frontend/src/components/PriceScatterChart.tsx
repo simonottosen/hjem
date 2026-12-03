@@ -21,8 +21,8 @@ interface PriceScatterChartProps {
   range: [number, number];
 }
 
-const AMBER = "#ffb700";
-const BLUE = "#4685e3";
+const AMBER = "#e54f10";
+const BLUE = "#a8a29e";
 
 type ChartMode = "total" | "sqm";
 

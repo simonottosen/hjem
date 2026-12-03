@@ -29,9 +29,9 @@ interface SqMeterLineChartProps {
   range: [number, number];
 }
 
-const BLUE = "#4685e3";
-const AMBER = "#ffb700";
-const BAND_COLOR = "#4685e333";
+const BLUE = "#78716c";
+const AMBER = "#e54f10";
+const BAND_COLOR = "#a8a29e33";
 
 export function SqMeterLineChart({ data, range }: SqMeterLineChartProps) {
   const isMobile = useMediaQuery("(max-width: 640px)");
