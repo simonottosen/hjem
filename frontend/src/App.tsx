@@ -1,12 +1,14 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { ExternalLink, Pencil } from "lucide-react";
 import { useSearch } from "@/hooks/useSearch";
 import { useProgress } from "@/hooks/useProgress";
 import { useFilteredData } from "@/hooks/useFilteredData";
 import {
   readConditionAnswers,
+  readExclusions,
   useStoredResult,
   writeConditionAnswers,
+  writeExclusions,
   writeSearchLink,
   type FullSearchLink,
   type LinkProblem,
@@ -20,6 +22,7 @@ import { ProgressMap } from "@/components/ProgressMap";
 import { ErrorAlert } from "@/components/ErrorAlert";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { StoredResultBanner } from "@/components/StoredResultBanner";
+import { ShareButton } from "@/components/ShareButton";
 
 function Footer() {
   return (
@@ -164,6 +167,13 @@ export default function App() {
   }, []);
   const clearExcluded = useCallback(() => setExcludedAddrs(new Set()), []);
 
+  // Kept in the link once there is a result for them to refer to. Before that
+  // the link may hold the exclusions of the result about to be loaded, which
+  // writing the still empty set would wipe.
+  useEffect(() => {
+    if (data) writeExclusions(excludedAddrs);
+  }, [data, excludedAddrs]);
+
   // Filtered + recomputed data
   const filteredData = useFilteredData(data, excludedAddrs);
 
@@ -237,6 +247,9 @@ export default function App() {
       setHasSearched(true);
       setStoredAt(stored.created_at);
       setSearched(full);
+      setExcludedAddrs(
+        readExclusions(window.location.search, stored.result.addresses?.length ?? 0, stored.result.primary_idx)
+      );
       setResult(stored.result);
     },
     (link) => {
@@ -339,6 +352,9 @@ export default function App() {
                 </>
               )}
             </p>
+            {/* Only a stored result can be shared: the link to anything else
+                would start a new search. */}
+            {hasResults && data?.result_id && searched && <ShareButton title={searched.query} />}
             {formOpen ? (
               <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setFormOpen(false)}>
                 Luk

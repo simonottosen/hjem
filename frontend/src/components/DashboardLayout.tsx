@@ -1,4 +1,5 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { readTimeRange, writeTimeRange } from "@/hooks/useStoredResult";
 import type { LookupResponse } from "@/lib/types";
 import type { LonLat } from "@/lib/area";
 import {
@@ -84,16 +85,25 @@ export function DashboardLayout({
   onClearExcluded,
 }: DashboardLayoutProps) {
   const [domainMin, domainMax] = useMemo(() => computeDomain(data), [data]);
-  const [timeRange, setTimeRange] = useState<[number, number]>([
-    domainMin,
-    domainMax,
-  ]);
+  // Opened from a link, the charts start where its sender left them.
+  const [timeRange, setTimeRange] = useState<[number, number]>(
+    () => readTimeRange(window.location.search, domainMin, domainMax) ?? [domainMin, domainMax]
+  );
 
   // Reset the zoom window whenever the underlying time domain changes
-  // (new search, or an exclusion that shifts the earliest/latest date).
+  // (new search, or an exclusion that shifts the earliest/latest date). Not on
+  // the first render, which would throw away the window a link opened with.
+  const shownDomain = useRef<[number, number]>([domainMin, domainMax]);
   useEffect(() => {
+    const [min, max] = shownDomain.current;
+    if (min === domainMin && max === domainMax) return;
+    shownDomain.current = [domainMin, domainMax];
     setTimeRange([domainMin, domainMax]);
   }, [domainMin, domainMax]);
+
+  useEffect(() => {
+    writeTimeRange(timeRange, domainMin, domainMax);
+  }, [timeRange, domainMin, domainMax]);
 
   // The slider reads `timeRange` so its handles track the cursor instantly,
   // while the heavy chart redraw runs against a deferred value at lower

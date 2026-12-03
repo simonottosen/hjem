@@ -3,11 +3,16 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import {
+  encodeIndices,
   readConditionAnswers,
+  readExclusions,
   readSearchLink,
+  readTimeRange,
   useStoredResult,
   writeConditionAnswers,
+  writeExclusions,
   writeSearchLink,
+  writeTimeRange,
 } from "./useStoredResult";
 import type { StoredLookup } from "@/lib/types";
 import { encodePolyline } from "@/lib/area";
@@ -271,4 +276,55 @@ it("reads a link from before the ownership question as an owner's", () => {
 it("ignores a condition answer the page does not offer", () => {
   expect(readConditionAnswers("?q=x&c0=6&c1=god&o=ja")).toEqual({});
   expect(readConditionAnswers("?q=x&c0=2&c1=4&o=ja")).toEqual({});
+});
+
+it("keeps the excluded addresses in the link as runs, and reads them back", () => {
+  openAt("?lookup=abc&q=Glimvej%2012&r=250");
+  writeExclusions(new Set([12, 3, 5, 6, 7, 8, 9]));
+
+  expect(new URLSearchParams(window.location.search).get("x")).toBe("3,5-9,12");
+  expect([...readExclusions(window.location.search, 20, 0)].sort((a, b) => a - b)).toEqual([3, 5, 6, 7, 8, 9, 12]);
+  expect(new URLSearchParams(window.location.search).get("lookup")).toBe("abc");
+
+  writeExclusions(new Set());
+  expect(new URLSearchParams(window.location.search).has("x")).toBe(false);
+});
+
+// A link is text anyone can edit, and the indices mean something only within
+// the result they came with.
+it("reads only exclusions the result has, and never the searched home", () => {
+  expect([...readExclusions("?x=0-3,7,99,abc,2-x", 5, 1)].sort()).toEqual([0, 2, 3]);
+  expect(readExclusions("?x=0-1000000000", 3, 0).size).toBe(2);
+  expect(readExclusions("", 5, 0).size).toBe(0);
+});
+
+it("keeps the charts' months in the link, and nothing while they show everything", () => {
+  const min = Date.UTC(2010, 2, 14);
+  const max = Date.UTC(2026, 10, 3);
+  openAt("?lookup=abc&q=Glimvej%2012");
+
+  writeTimeRange([Date.UTC(2014, 5, 20), Date.UTC(2024, 0, 9)], min, max);
+  expect(new URLSearchParams(window.location.search).get("t")).toBe("201406-202401");
+  expect(readTimeRange(window.location.search, min, max)).toEqual([Date.UTC(2014, 5, 1), Date.UTC(2024, 1, 1) - 1]);
+
+  writeTimeRange([min, max], min, max);
+  expect(new URLSearchParams(window.location.search).has("t")).toBe(false);
+});
+
+it("holds a linked time range to the result's own span", () => {
+  const min = Date.UTC(2010, 2, 14);
+  const max = Date.UTC(2026, 10, 3);
+  expect(readTimeRange("?t=200001-202612", min, max)).toEqual([min, max]);
+  expect(readTimeRange("?t=203001-203112", min, max)).toBeNull();
+  expect(readTimeRange("?t=2014-2024", min, max)).toBeNull();
+});
+
+it("leaves the exclusions and months out of the link of a new search", () => {
+  openAt("?lookup=abc&q=Glimvej%2012&r=250&x=3-5&t=201406-202401");
+  writeSearchLink({ query: "Glimvej 12", range: "500" });
+
+  const params = new URLSearchParams(window.location.search);
+  expect(params.has("x")).toBe(false);
+  expect(params.has("t")).toBe(false);
+  expect(encodeIndices([])).toBe("");
 });
