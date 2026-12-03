@@ -136,6 +136,12 @@ export function computeCompsEstimate(
 interface Candidate {
   adjustedSqmPrice: number;
   weight: number;
+  // Which sale the comp is. Only the page needs it, to say in the sales table
+  // how much each sale counts and to name a neighbour's dot; no figure is
+  // computed from it.
+  addrIdx: number;
+  when: string;
+  amount: number;
 }
 
 // What the comparable neighbours sold for per m² as of a date: the comps
@@ -152,15 +158,37 @@ export interface CompsBenchmark {
 }
 
 // One comparable neighbour as the page draws it: its gap to the benchmark in
-// log price, and its weight relative to the heaviest comp (0–1].
+// log price, its weight relative to the heaviest comp (0–1], and the sale it
+// is, for the dot to say when pointed at.
 export interface Neighbour {
   gap: number;
   weight: number;
+  addrIdx: number;
+  when: string;
+  amount: number;
 }
 
 export function neighbourGaps(b: CompsBenchmark): Neighbour[] {
   const top = Math.max(...b.comps.map((c) => c.weight));
-  return b.comps.map((c) => ({ gap: Math.log(c.adjustedSqmPrice / b.sqmPrice), weight: c.weight / top }));
+  return b.comps.map((c) => ({
+    gap: Math.log(c.adjustedSqmPrice / b.sqmPrice),
+    weight: c.weight / top,
+    addrIdx: c.addrIdx,
+    when: c.when,
+    amount: c.amount,
+  }));
+}
+
+// One sale as the comps and the sales table both know it.
+export function saleKey(addrIdx: number, when: string): string {
+  return `${addrIdx}|${when}`;
+}
+
+// How much each sale behind the benchmark counts, relative to the one that
+// counts most (0–1], by saleKey. A sale that is not among the comps is absent.
+export function compWeights(b: CompsBenchmark): Map<string, number> {
+  const top = Math.max(...b.comps.map((c) => c.weight));
+  return new Map(b.comps.map((c) => [saleKey(c.addrIdx, c.when), c.weight / top]));
 }
 
 // The weighted share of the comps that sold for less per m² than sqmPrice.
@@ -247,7 +275,7 @@ export function computeCompsBenchmark(
     const weight = wTime * wSize * wRooms * wAge * wDist;
     if (weight < 1e-6) continue;
 
-    candidates.push({ adjustedSqmPrice: adjusted, weight });
+    candidates.push({ adjustedSqmPrice: adjusted, weight, addrIdx: s.addr_idx, when: s.when, amount: s.amount });
   }
 
   if (candidates.length < MIN_COMPS) return null;

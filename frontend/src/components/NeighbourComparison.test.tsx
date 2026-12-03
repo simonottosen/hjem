@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NeighbourComparison } from "./NeighbourComparison";
 import type { AdjustedEstimate } from "@/lib/compute";
+import { address } from "@/test/fixtures";
 
 afterEach(cleanup);
 
@@ -26,7 +27,7 @@ const RENOVATED: AdjustedEstimate = {
     gap: Math.log(0.82),
     capped: false,
     shareBelow: 0.2,
-    neighbours: [{ gap: 0, weight: 1 }],
+    neighbours: [{ gap: 0, weight: 1, addrIdx: 1, when: "2015-09-01T00:00:00Z", amount: 3_000_000 }],
   },
 };
 
@@ -194,4 +195,55 @@ it("says when a young house's age stands in for its condition today", () => {
   expect(screen.getByText("Nyere hus (fra 2022)").nextSibling?.textContent).toBe("+6,0 %");
   expect(screen.queryByText(/Regnes for varigt/)).toBeNull();
   expect(screen.getByText(/Uden svar regnes et hus på højst 25 år/)).toBeTruthy();
+});
+
+// The questions were asked in the search, so on the result they are a closed
+// box that says what was answered and opens to change it.
+it("keeps the questions in a closed box that sums up the answers", () => {
+  render(
+    <NeighbourComparison
+      estimate={RENOVATED}
+      typical={4_000_000}
+      condition={{ owner: true, then: 2, today: 4 }}
+      onConditionChange={vi.fn()}
+    />
+  );
+
+  const box = screen.getByText("Dine svar om boligen").closest("details")!;
+  expect(box.open).toBe(false);
+  expect(within(box).getByText("Ejer boligen · Slidt ved købet · God i dag")).toBeTruthy();
+  expect(within(box).getByRole("radiogroup", { name: "Ejer du boligen?", hidden: true })).toBeTruthy();
+});
+
+it("says in the closed box when nothing has been answered", () => {
+  render(<NeighbourComparison estimate={null} typical={4_000_000} condition={{}} onConditionChange={vi.fn()} />);
+
+  expect(screen.getByText(/^Ikke besvaret\. Fold ud for at justere/)).toBeTruthy();
+});
+
+// Pointing at a strip names the neighbour nearest the pointer; leaving it
+// takes the note away again.
+it("names the neighbour a dot is when it is pointed at", () => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, width: 200 } as DOMRect);
+  render(
+    <NeighbourComparison
+      estimate={RENOVATED}
+      typical={4_000_000}
+      addresses={[address({ full_txt: "Min Vej 1" }), address({ full_txt: "Nabovej 7, 2650 Hvidovre" })]}
+      condition={{ owner: true, then: 2, today: 4 }}
+      onConditionChange={() => {}}
+    />
+  );
+  const strip = screen.getByRole("img", { name: /Ved salget/ }).parentElement!;
+  expect(screen.queryByRole("status")).toBeNull();
+
+  fireEvent.pointerMove(strip, { clientX: 100, pointerType: "mouse" });
+  const note = screen.getByRole("status");
+  expect(note.textContent).toContain("Nabovej 7, 2650 Hvidovre");
+  expect(note.textContent).toContain("3.000.000 kr");
+  expect(note.textContent).toContain("+0,0 % pr. m² mod den typiske nabo");
+
+  fireEvent.pointerLeave(strip, { pointerType: "mouse" });
+  expect(screen.queryByRole("status")).toBeNull();
+  vi.restoreAllMocks();
 });

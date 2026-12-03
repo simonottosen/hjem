@@ -7,7 +7,7 @@ import { formatDate } from "@/lib/formatting";
 export function SalesFreshness({ fetchedAt }: { fetchedAt?: string }) {
   if (!fetchedAt) return null;
   return (
-    <p className="text-xs text-muted-foreground mb-3">
+    <p className="text-xs text-muted-foreground">
       Salg hentet fra Boliga {formatDate(fetchedAt)}. Boliga får først et salg
       med, når skødet er tinglyst — typisk 1–3 måneder efter købsdatoen — så de
       nyeste salg mangler ofte endnu.

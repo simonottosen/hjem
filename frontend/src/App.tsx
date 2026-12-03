@@ -339,7 +339,7 @@ export default function App() {
   // After search: compact header with results/loading/error
   return (
     <div className="min-h-screen bg-background">
-      <div className="mx-auto max-w-7xl px-4 py-4 space-y-4">
+      <div className="mx-auto max-w-5xl px-4 py-4 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
           <h1 className="shrink-0 font-serif text-2xl leading-none tracking-[-0.02em]">Hjem</h1>
           <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -373,7 +373,7 @@ export default function App() {
         </div>
 
         {formOpen && (
-          <div className="max-w-[540px] rounded-2xl p-5 shadow-field">
+          <div className="mx-auto max-w-[540px] rounded-2xl p-5 shadow-field">
             <SearchForm {...searchFormProps} />
           </div>
         )}
@@ -382,20 +382,28 @@ export default function App() {
           // The map sits above the bar rather than behind it: its attribution
           // control lives in its own bottom-right corner and would land on top
           // of the ETA.
-          <div className="space-y-2">
+          <div className="mx-auto max-w-2xl space-y-2 pt-8">
             <ProgressMap map={map} />
             <ProgressBar progress={progress} />
           </div>
         )}
 
-        {!isLoading && error && <ErrorAlert error={error} />}
+        {!isLoading && error && (
+          <div className="mx-auto max-w-[540px]">
+            <ErrorAlert error={error} />
+          </div>
+        )}
 
         {/* Not gated on sales: a linked lookup that found none is just as
             old, and "nothing sold here" can stop being true within a month. */}
-        {!isLoading && !error && data && storedAt && <StoredResultBanner createdAt={storedAt} />}
+        {!isLoading && !error && data && storedAt && (
+          <div className="mx-auto max-w-[540px]">
+            <StoredResultBanner createdAt={storedAt} />
+          </div>
+        )}
 
         {!isLoading && !error && foundNoSales && (
-          <div className="rounded-2xl bg-secondary px-4 py-3 text-sm text-body">
+          <div className="mx-auto max-w-[540px] rounded-2xl bg-secondary px-4 py-3 text-sm text-body">
             Ingen sammenlignelige salg fundet i området.{" "}
             {searched?.area ? "Prøv at tegne et større område." : "Prøv at søge med en større radius."}
           </div>

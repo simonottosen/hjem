@@ -10,6 +10,8 @@ import {
   computeAdjustedEstimate,
   computeCompsBenchmark,
   computeCompsEstimate,
+  compWeights,
+  saleKey,
   shareBelow,
   soldBeforeBuilt,
 } from "./compute";
@@ -230,4 +232,24 @@ it("adjusts a home with no sale of its own only once its condition today is answ
   expect(est!.purchase).toBeNull();
   expect(est!.premium).toBeCloseTo(1.755 * 0.5 * 0.08);
   expect(est!.shareBelow).toBeCloseTo(1);
+});
+
+// The page's own: the sales table says how much each sale counts, so each
+// comp knows which sale it is.
+it("says how much each sale counts, against the one that counts most", () => {
+  const addresses = [0, 1, 2, 3].map((i) => ({ ...at(ORIGIN_LAT + i * 10 * METRE, ORIGIN_LON), built_year: 2020 }));
+  const sold = (addr_idx: number, when: string): Sale => ({ ...sale(addr_idx, 4_000_000), build_year: 2020, when });
+  const sales = [sold(1, "2024-06-01T00:00:00Z"), sold(2, "2024-06-01T00:00:00Z"), sold(3, "2022-06-01T00:00:00Z")];
+  const global = {
+    "2024-01-01T00:00:00Z": { mean: 40000, std: 0, n: 2 },
+    "2022-01-01T00:00:00Z": { mean: 40000, std: 0, n: 1 },
+  };
+
+  const weights = compWeights(computeCompsBenchmark(addresses[0], addresses, sales, global, Date.UTC(2024, 8, 1))!);
+
+  expect(weights.size).toBe(3);
+  // The nearest of the two recent sales counts most; the older one least.
+  expect(weights.get(saleKey(1, "2024-06-01T00:00:00Z"))).toBe(1);
+  expect(weights.get(saleKey(2, "2024-06-01T00:00:00Z"))!).toBeLessThan(1);
+  expect(weights.get(saleKey(3, "2022-06-01T00:00:00Z"))!).toBeLessThan(weights.get(saleKey(2, "2024-06-01T00:00:00Z"))!);
 });

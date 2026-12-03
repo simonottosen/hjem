@@ -1,31 +1,28 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { readTimeRange, writeTimeRange } from "@/hooks/useStoredResult";
 import type { LookupResponse } from "@/lib/types";
 import type { LonLat } from "@/lib/area";
 import {
+  compWeights,
   computeAdjustedEstimate,
   computeCompsBenchmark,
   latestOwnSale,
   neighbourGaps,
   soldBeforeBuilt,
 } from "@/lib/compute";
-import { MetricsRow } from "./MetricsRow";
+import { inRange, marketSentence, marketSeries, ownSalePoints } from "@/lib/market";
+import { EstimateHero } from "./EstimateHero";
+import { EstimateMethods } from "./EstimateMethods";
 import { NeighbourComparison } from "./NeighbourComparison";
 import type { HomeAnswers } from "./ConditionPicker";
-import { PriceScatterChart } from "./PriceScatterChart";
-import { SqMeterLineChart } from "./SqMeterLineChart";
+import { MarketChart, PeriodPicker } from "./MarketChart";
 import { SalesTable } from "./SalesTable";
 import { SalesFreshness } from "./SalesFreshness";
 import { SentenceFilter } from "./SentenceFilter";
 import { CsvDownloadButton } from "./CsvDownloadButton";
 import { WarningBanner } from "./WarningBanner";
-import { TimeRangeSlider } from "./TimeRangeSlider";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Section } from "./Section";
+import { Divider } from "./Divider";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -50,7 +47,6 @@ function computeDomain(data: LookupResponse): [number, number] {
     const now = Date.now();
     return [now - 365 * DAY, now];
   }
-  // Pad a degenerate (single-point) domain so handles have room to move.
   if (min === max) return [min - 30 * DAY, max + 30 * DAY];
   return [min, max];
 }
@@ -70,6 +66,10 @@ interface DashboardLayoutProps {
   onClearExcluded: () => void;
 }
 
+// The result as one column read from the top: the answer, how it was made,
+// the home against its neighbours, the market around it, and last the sales
+// all of it rests on. Each part opens by saying what it shows, and draws one
+// thing.
 export function DashboardLayout({
   data,
   rawData,
@@ -85,14 +85,14 @@ export function DashboardLayout({
   onClearExcluded,
 }: DashboardLayoutProps) {
   const [domainMin, domainMax] = useMemo(() => computeDomain(data), [data]);
-  // Opened from a link, the charts start where its sender left them.
+  // Opened from a link, the market chart starts where its sender left it.
   const [timeRange, setTimeRange] = useState<[number, number]>(
     () => readTimeRange(window.location.search, domainMin, domainMax) ?? [domainMin, domainMax]
   );
 
-  // Reset the zoom window whenever the underlying time domain changes
+  // Show the whole period again whenever the underlying time domain changes
   // (new search, or an exclusion that shifts the earliest/latest date). Not on
-  // the first render, which would throw away the window a link opened with.
+  // the first render, which would throw away the period a link opened with.
   const shownDomain = useRef<[number, number]>([domainMin, domainMax]);
   useEffect(() => {
     const [min, max] = shownDomain.current;
@@ -105,11 +105,6 @@ export function DashboardLayout({
     writeTimeRange(timeRange, domainMin, domainMax);
   }, [timeRange, domainMin, domainMax]);
 
-  // The slider reads `timeRange` so its handles track the cursor instantly,
-  // while the heavy chart redraw runs against a deferred value at lower
-  // priority — so dragging never waits on the charts to re-render.
-  const chartRange = useDeferredValue(timeRange);
-
   // The estimate adjusted for the home itself. Computed here and not by the
   // server, because it turns on answers that live on the page, and from
   // `data`, so that it follows the exclusions as the comps estimate does.
@@ -119,14 +114,16 @@ export function DashboardLayout({
     return computeAdjustedEstimate(primary, data.addresses, data.sales, data.sqmeters.global, condition);
   }, [data, condition]);
 
-  // Today's comparable neighbours for the card's strip, which shows them
-  // whether or not there is anything to adjust by.
-  const neighbours = useMemo(() => {
+  // Today's comparable neighbours: the dots of the strip, which shows them
+  // whether or not there is anything to adjust by, and how much each of their
+  // sales counts, for the sales table.
+  const today = useMemo(() => {
     const primary = data.addresses?.[data.primary_idx];
     if (!primary || !data.addresses || !data.sales) return null;
-    const today = computeCompsBenchmark(primary, data.addresses, data.sales, data.sqmeters.global, Date.now());
-    return today ? neighbourGaps(today) : null;
+    return computeCompsBenchmark(primary, data.addresses, data.sales, data.sqmeters.global, Date.now());
   }, [data]);
+  const neighbours = useMemo(() => (today ? neighbourGaps(today) : null), [today]);
+  const weights = useMemo(() => (today ? compWeights(today) : new Map<string, number>()), [today]);
 
   // The home's latest sale when it was of the house before the one there now,
   // which the estimate leaves out and the card says why.
@@ -137,91 +134,91 @@ export function DashboardLayout({
     return { when: own.when, amount: own.amount, builtYear: own.build_year > 0 ? own.build_year : primary.built_year };
   }, [data]);
 
+  const market = useMemo(() => inRange(marketSeries(data.sqmeters.global), timeRange), [data, timeRange]);
+  const ownSales = useMemo(() => inRange(ownSalePoints(data), timeRange), [data, timeRange]);
+
+  const nSales = rawData.sales?.length ?? 0;
+  const nAddresses = rawData.addresses?.length ?? 0;
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-16 pt-8 sm:pt-12">
       {data.warnings && data.warnings.length > 0 && (
-        <WarningBanner warnings={data.warnings} />
+        <div className="mx-auto max-w-[540px]">
+          <WarningBanner warnings={data.warnings} />
+        </div>
       )}
-      <MetricsRow data={data} adjusted={adjusted} />
+
+      <EstimateHero data={data} adjusted={adjusted} />
+
+      <Divider />
+      <Section
+        title="Sådan er tallet lavet"
+        lede="Boligen er regnet på flere måder. De står på samme akse, så du kan se, hvor enige de er: en bjælke er det interval, en måde tror på, og mærket er dens tal."
+      >
+        <EstimateMethods data={data} adjusted={adjusted} />
+      </Section>
 
       {data.comps_estimate && (
-        <NeighbourComparison
-          estimate={adjusted}
-          replacedSale={replacedSale}
-          neighbours={neighbours}
-          typical={data.comps_estimate.value}
-          condition={condition}
-          onConditionChange={onConditionChange}
-        />
+        <>
+          <Divider />
+          <Section
+            title="Din bolig mod naboerne"
+            lede="Hvor boligen ligger blandt de sammenlignelige naboer: da den sidst blev solgt, og i dag."
+          >
+            <NeighbourComparison
+              estimate={adjusted}
+              replacedSale={replacedSale}
+              neighbours={neighbours}
+              addresses={data.addresses}
+              typical={data.comps_estimate.value}
+              condition={condition}
+              onConditionChange={onConditionChange}
+            />
+          </Section>
+        </>
       )}
 
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Tidsperiode</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <TimeRangeSlider
-            min={domainMin}
-            max={domainMax}
-            value={timeRange}
-            onChange={setTimeRange}
+      <Divider />
+      <Section
+        title="Markedet omkring dig"
+        lede={marketSentence(market) ?? "Hvad en kvadratmeter er blevet solgt for i området, år for år."}
+      >
+        <PeriodPicker domain={[domainMin, domainMax]} value={timeRange} onChange={setTimeRange} />
+        <MarketChart points={market} own={ownSales} />
+      </Section>
+
+      <Divider />
+      <Section
+        wide
+        title="Salgene bag tallet"
+        lede={
+          <>
+            {nSales} salg fra {nAddresses} adresser.
+            {weights.size > 0 &&
+              ` De ${weights.size}, der ligner din bolig mest, tæller med i estimatet: jo længere bjælke under "Vægt", jo mere.`}{" "}
+            Fjern et flueben for at holde en adresse ude.
+            {excludedAddrs.size > 0 && ` ${excludedAddrs.size} adresser er holdt ude.`}
+          </>
+        }
+      >
+        {rawData.text_filter && rawData.result_id && (
+          <SentenceFilter
+            key={rawData.result_id}
+            resultId={rawData.result_id}
+            excludedCount={excludedAddrs.size}
+            onExclude={onExcludeMany}
+            onInclude={onIncludeMany}
+            onClear={onClearExcluded}
           />
-        </CardContent>
-      </Card>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">Salgspriser over tid</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <PriceScatterChart data={data} range={chartRange} />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">
-              Kvadratmeterpris over tid
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <SqMeterLineChart data={data} range={chartRange} />
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-sm">
-            Salgsdata
-            {excludedAddrs.size > 0 && (
-              <span className="text-xs font-normal text-muted-foreground ml-2">
-                ({excludedAddrs.size} adresser ekskluderet)
-              </span>
-            )}
-          </CardTitle>
+        )}
+        <SalesTable data={rawData} weights={weights} excludedAddrs={excludedAddrs} onToggleExcluded={onToggleExcluded} />
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="max-w-[540px]">
+            <SalesFreshness fetchedAt={rawData.sales_fetched_at} />
+          </div>
           <CsvDownloadButton query={query} range={range} area={area} />
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          {rawData.text_filter && rawData.result_id && (
-            <SentenceFilter
-              key={rawData.result_id}
-              resultId={rawData.result_id}
-              excludedCount={excludedAddrs.size}
-              onExclude={onExcludeMany}
-              onInclude={onIncludeMany}
-              onClear={onClearExcluded}
-            />
-          )}
-          <SalesFreshness fetchedAt={rawData.sales_fetched_at} />
-          <SalesTable
-            data={rawData}
-            excludedAddrs={excludedAddrs}
-            onToggleExcluded={onToggleExcluded}
-          />
-        </CardContent>
-      </Card>
+        </div>
+      </Section>
     </div>
   );
 }

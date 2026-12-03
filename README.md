@@ -11,8 +11,8 @@ Built for home buyers who want a data-driven baseline before negotiating — wit
 - **Comparable sales estimate** — Gaussian-weighted analysis of recent nearby sales, adjusted for size, room count, build year, and geographic distance, then market-adjusted to current price levels using the area trend
 - **Square-meter average estimate** — the area's mean DKK/m² for the chosen radius multiplied by the property's size
 - **Public valuations** — aggregated mean of external valuation models (Skat, Realkredit, Geomatics AVM, Vertex AI, and others) fetched from Dingeo
-- **Interactive charts** — sale prices and DKK/m² over time, switchable between views
-- **Sortable sales table** — every sale in the radius with DKK/m², deviation from the mean, and hover details
+- **One-column result, answer first** — one rounded figure with its range, then how it was made (every method on one DKK axis), the home against its comparable neighbours, the area's DKK/m² year by year, and the sales behind it
+- **Sortable sales table** — every sale in the radius with DKK/m², deviation from the mean, and how much it counts in the estimate
 - **Address exclusion** — remove individual addresses from the table to recalculate estimates
 - **IQR outlier filtering** — robust interquartile-range filtering. The page applies it at a fixed sensitivity (`filter_below_std: 1`); the API still takes other values
 - **Whole-building sale removal** — automatically discards bulk portfolio transactions where the same total price appears across three or more apartments at the same address on the same date
@@ -446,7 +446,8 @@ go test ./...
 │   │   ├── hooks/useSearch.ts       # POST /api/lookup
 │   │   ├── hooks/useProgress.ts     # Poll /api/progress
 │   │   ├── hooks/useFilteredData.ts # Client-side address exclusion
-│   │   ├── lib/compute.ts           # Client-side comps and projections
+│   │   ├── lib/compute.ts           # Client-side comps and the adjusted estimate
+│   │   ├── lib/market.ts            # The market chart's series, periods and sentence
 │   │   ├── lib/api.ts               # fetch() wrappers
 │   │   └── lib/types.ts             # TypeScript interfaces
 │   └── package.json

@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import type { LookupResponse } from "@/lib/types";
 import { formatDKK, formatDate, formatPct } from "@/lib/formatting";
-import { soldBeforeBuilt } from "@/lib/compute";
+import { saleKey, soldBeforeBuilt } from "@/lib/compute";
 import {
   Table,
   TableBody,
@@ -16,15 +16,18 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { ArrowUpDown, ArrowUpRight, ArrowDownRight, Info, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowUpDown, Info, ChevronDown, ChevronUp } from "lucide-react";
 
 interface SalesTableProps {
   data: LookupResponse;
+  // How much each sale counts in the estimate, relative to the one that
+  // counts most, by saleKey. A sale that does not count is absent.
+  weights: Map<string, number>;
   excludedAddrs: Set<number>;
   onToggleExcluded: (addrIdx: number) => void;
 }
 
-type SortKey = "address" | "amount" | "sqmPrice" | "vsAvg" | "date" | "size" | "year" | "rooms";
+type SortKey = "weight" | "address" | "amount" | "sqmPrice" | "vsAvg" | "date" | "size" | "year" | "rooms";
 type SortDir = "asc" | "desc";
 
 interface SortedSale {
@@ -38,8 +41,24 @@ interface SortedSale {
   sqmPrice: number | null;
   size: number;
   vsAvg: number | null;
+  weight: number;
   excluded: boolean;
   beforeBuilt: boolean;
+}
+
+// How much a sale counts, as a bar against the sale that counts most.
+function Weight({ weight }: { weight: number }) {
+  if (weight === 0) return <span className="text-faint">—</span>;
+  return (
+    <span
+      role="img"
+      aria-label={`Tæller ${Math.round(weight * 100)} % af det salg, der tæller mest`}
+      title={`Tæller ${Math.round(weight * 100)} % af det salg, der tæller mest`}
+      className="inline-block h-1.5 w-12 rounded-full bg-secondary align-middle"
+    >
+      <span className="block h-full rounded-full bg-chart-3" style={{ width: `${Math.max(8, weight * 100)}%` }} />
+    </span>
+  );
 }
 
 function BeforeBuilt({ s }: { s: SortedSale }) {
@@ -56,10 +75,12 @@ function BeforeBuilt({ s }: { s: SortedSale }) {
 
 export function SalesTable({
   data,
+  weights,
   excludedAddrs,
   onToggleExcluded,
 }: SalesTableProps) {
-  const [sortKey, setSortKey] = useState<SortKey>("date");
+  // The sales that count most first: they are what the section is about.
+  const [sortKey, setSortKey] = useState<SortKey>("weight");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [expandedCards, setExpandedCards] = useState<Set<number>>(new Set());
 
@@ -97,12 +118,19 @@ export function SalesTable({
 
       const excluded = excludedAddrs.has(s.addr_idx);
 
-      return { ...s, addr, sqmPrice, size, vsAvg, excluded, beforeBuilt };
+      const weight = weights.get(saleKey(s.addr_idx, s.when)) ?? 0;
+
+      return { ...s, addr, sqmPrice, size, vsAvg, weight, excluded, beforeBuilt };
     });
 
     items.sort((a, b) => {
+      const byDate = new Date(a.when).getTime() - new Date(b.when).getTime();
       let cmp = 0;
       switch (sortKey) {
+        case "weight":
+          // Most of the sales count for nothing, and are then newest first.
+          cmp = a.weight - b.weight || byDate;
+          break;
         case "address":
           cmp = (a.addr?.full_txt ?? "").localeCompare(
             b.addr?.full_txt ?? "",
@@ -119,8 +147,7 @@ export function SalesTable({
           cmp = (a.vsAvg ?? 0) - (b.vsAvg ?? 0);
           break;
         case "date":
-          cmp =
-            new Date(a.when).getTime() - new Date(b.when).getTime();
+          cmp = byDate;
           break;
         case "size":
           cmp = (a.size ?? 0) - (b.size ?? 0);
@@ -136,7 +163,7 @@ export function SalesTable({
     });
 
     return items;
-  }, [sales, addrs, sortKey, sortDir, yearMeanMap, excludedAddrs, data.sqmeters.global]);
+  }, [sales, addrs, sortKey, sortDir, yearMeanMap, weights, excludedAddrs, data.sqmeters.global]);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -199,16 +226,7 @@ export function SalesTable({
   function VsAvgBadge({ vsAvg }: { vsAvg: number | null }) {
     if (vsAvg == null) return <span className="text-muted-foreground">—</span>;
     return (
-      <span
-        className={`inline-flex items-center gap-0.5 font-medium ${
-          vsAvg >= 0 ? "text-foreground" : "text-muted-foreground"
-        }`}
-      >
-        {vsAvg >= 0 ? (
-          <ArrowUpRight className="size-3" />
-        ) : (
-          <ArrowDownRight className="size-3" />
-        )}
+      <span className={`tabular-nums ${vsAvg >= 0 ? "text-foreground" : "text-muted-foreground"}`}>
         {formatPct(vsAvg)}
       </span>
     );
@@ -220,12 +238,12 @@ export function SalesTable({
 
     return (
       <div
-        className={`rounded-lg border p-3 ${
+        className={`rounded-2xl p-3 ${
           isPrimary
-            ? "bg-chart-1/10 border-chart-1/30"
+            ? "bg-chart-1/10"
             : s.excluded
-              ? "opacity-40"
-              : "bg-card"
+              ? "opacity-40 shadow-field"
+              : "bg-card shadow-field"
         }`}
       >
         {/* Top row: checkbox + address */}
@@ -257,17 +275,21 @@ export function SalesTable({
         <div className="flex items-center gap-4 mt-2 ml-8">
           <div>
             <p className="text-xs text-muted-foreground">Pris</p>
-            <p className="text-sm font-mono font-medium">{formatDKK(s.amount)}</p>
+            <p className="text-sm font-medium tabular-nums">{formatDKK(s.amount)}</p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">kr/m²</p>
-            <p className="text-sm font-mono">
+            <p className="text-sm tabular-nums">
               {s.sqmPrice != null ? s.sqmPrice.toLocaleString("da-DK") : "—"}
             </p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">vs. gns.</p>
             <p className="text-sm"><VsAvgBadge vsAvg={s.vsAvg} /></p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">Vægt</p>
+            <p className="text-sm"><Weight weight={s.weight} /></p>
           </div>
         </div>
 
@@ -305,6 +327,7 @@ export function SalesTable({
   // Mobile sort selector
   function MobileSortSelector() {
     const sortOptions: { key: SortKey; label: string }[] = [
+      { key: "weight", label: "V\u00E6gt" },
       { key: "date", label: "Dato" },
       { key: "amount", label: "Salgspris" },
       { key: "sqmPrice", label: "kr/m\u00B2" },
@@ -324,7 +347,7 @@ export function SalesTable({
             setSortKey(e.target.value as SortKey);
             setSortDir("desc");
           }}
-          className="text-xs bg-card border rounded px-2 py-1"
+          className="rounded-lg bg-secondary px-2 py-1 text-xs"
         >
           {sortOptions.map((opt) => (
             <option key={opt.key} value={opt.key}>{opt.label}</option>
@@ -344,7 +367,7 @@ export function SalesTable({
   return (
     <TooltipProvider>
       {/* Mobile: card layout */}
-      <div className="md:hidden max-h-[70vh] overflow-y-auto">
+      <div className="md:hidden max-h-[70vh] overflow-y-auto p-px">
         <MobileSortSelector />
         <div className="space-y-2">
           {sorted.map((s, i) => (
@@ -356,10 +379,11 @@ export function SalesTable({
       {/* Desktop: table layout */}
       <div className="hidden md:block max-h-[660px] overflow-y-auto">
         <Table>
-          <TableHeader className="sticky top-0 bg-card z-10">
+          <TableHeader className="sticky top-0 bg-background z-10">
             <TableRow>
               <TableHead className="w-[44px] sm:w-[32px]" />
               <SortHeader label="Adresse" sortId="address" />
+              <SortHeader label="Vægt" sortId="weight" info="Hvor meget salget tæller i estimatet, i forhold til det salg der tæller mest. Nyere salg af boliger, der ligner din i størrelse, antal rum, byggeår og afstand, tæller mest. Højst 30 salg tæller med." />
               <SortHeader label="Salgspris" sortId="amount" />
               <SortHeader label="kr/m²" sortId="sqmPrice" info="Salgspris divideret med boligens størrelse i kvadratmeter." />
               <SortHeader label="vs. gns." sortId="vsAvg" info="Procentvis afvigelse fra områdets gennemsnitlige m²-pris det år boligen blev solgt." />
@@ -407,10 +431,13 @@ export function SalesTable({
                   >
                     {s.addr?.full_txt ?? "—"}
                   </TableCell>
-                  <TableCell className="font-mono text-xs">
+                  <TableCell>
+                    <Weight weight={s.weight} />
+                  </TableCell>
+                  <TableCell className="text-xs tabular-nums">
                     {formatDKK(s.amount)}
                   </TableCell>
-                  <TableCell className="font-mono text-xs text-muted-foreground">
+                  <TableCell className="text-xs tabular-nums text-muted-foreground">
                     {s.sqmPrice != null ? (
                       primaryValue != null ? (
                         <Tooltip>
