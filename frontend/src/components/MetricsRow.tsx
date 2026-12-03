@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { LookupResponse } from "@/lib/types";
+import type { CompsEstimate, LookupResponse } from "@/lib/types";
 import type { AdjustedEstimate } from "@/lib/compute";
 import { formatDKK, formatDate, formatPct } from "@/lib/formatting";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -47,6 +47,25 @@ function PctBadge({ pct }: { pct: number }) {
     </span>
   );
 }
+
+function CompsConfidence({ comps }: { comps: CompsEstimate }) {
+  return (
+    <div className="flex items-center gap-1.5 mt-1">
+      <Badge
+        variant={comps.confidence === "high" ? "default" : comps.confidence === "medium" ? "secondary" : "outline"}
+        className="text-[10px]"
+      >
+        {comps.confidence === "high" ? "Høj" : comps.confidence === "medium" ? "Middel" : "Lav"} tillid
+      </Badge>
+      <span className="text-xs text-muted-foreground">
+        {comps.num_comps} boliger
+      </span>
+    </div>
+  );
+}
+
+const COMPS_TIP =
+  "Vægtet estimat baseret på nylige salg i området med lignende størrelse, antal rum, byggeår og afstand. Nyere og mere lignende boliger vægtes højere.";
 
 export function MetricsRow({ data, adjusted }: MetricsRowProps) {
   const addrs = data.addresses ?? [];
@@ -200,42 +219,51 @@ export function MetricsRow({ data, adjusted }: MetricsRowProps) {
             </CardTitle>
           </CardHeader>
           <CardContent className="px-4">
-            {/* Primary estimate: always visible */}
-            <div className="space-y-1">
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium inline-flex items-center gap-1">
-                Sammenlignelige salg
-                <InfoTip text="Vægtet estimat baseret på nylige salg i området med lignende størrelse, antal rum, byggeår og afstand. Nyere og mere lignende boliger vægtes højere." />
-              </p>
-              {comps ? (
-                <>
-                  <div className="flex items-baseline gap-2">
-                    <p className="text-2xl font-bold">
-                      ~{formatDKK(comps.value)}
+            {/* Primary estimate: always visible. Adjusted for the home itself
+                when there is something to adjust by, else comparable sales. */}
+            {adjusted ? (
+              <div className="space-y-1">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium inline-flex items-center gap-1">
+                  Justeret for din boligs stand
+                  <InfoTip text="Sammenlignelige salg, justeret for hvad boligen selv blev solgt for i forhold til naboerne dengang og for den stand, du har angivet. Se 'Din bolig mod naboerne' nedenfor." />
+                </p>
+                <div className="flex items-baseline gap-2">
+                  <p className="text-2xl font-bold">
+                    ~{formatDKK(adjusted.value)}
+                  </p>
+                  {adjustedPctChange != null && <PctBadge pct={adjustedPctChange} />}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Bedste estimerede interval: {formatDKK(adjusted.low)}–{formatDKK(adjusted.high)}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium inline-flex items-center gap-1">
+                  Sammenlignelige salg
+                  <InfoTip text={COMPS_TIP} />
+                </p>
+                {comps ? (
+                  <>
+                    <div className="flex items-baseline gap-2">
+                      <p className="text-2xl font-bold">
+                        ~{formatDKK(comps.value)}
+                      </p>
+                      {compsPctChange != null && <PctBadge pct={compsPctChange} />}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {comps.sqm_price.toLocaleString("da-DK")} kr/m²
                     </p>
-                    {compsPctChange != null && <PctBadge pct={compsPctChange} />}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {comps.sqm_price.toLocaleString("da-DK")} kr/m²
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Bedste estimerede interval: {formatDKK(comps.low)}–{formatDKK(comps.high)}
-                  </p>
-                  <div className="flex items-center gap-1.5 mt-1">
-                    <Badge
-                      variant={comps.confidence === "high" ? "default" : comps.confidence === "medium" ? "secondary" : "outline"}
-                      className="text-[10px]"
-                    >
-                      {comps.confidence === "high" ? "Høj" : comps.confidence === "medium" ? "Middel" : "Lav"} tillid
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {comps.num_comps} boliger
-                    </span>
-                  </div>
-                </>
-              ) : (
-                <p className="text-sm text-muted-foreground">Ikke nok data</p>
-              )}
-            </div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Bedste estimerede interval: {formatDKK(comps.low)}–{formatDKK(comps.high)}
+                    </p>
+                    <CompsConfidence comps={comps} />
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Ikke nok data</p>
+                )}
+              </div>
+            )}
 
             {/* Secondary estimates: collapsible on mobile, always visible on sm+ */}
             {(adjusted || sqmProjectedValue || hasValuation || valuationUnavailable) && (
@@ -252,22 +280,32 @@ export function MetricsRow({ data, adjusted }: MetricsRowProps) {
 
                 <div className={`mt-3 pt-3 border-t space-y-2.5 ${showSecondaryEstimates ? "" : "hidden"} sm:block`}>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {/* Adjusted for the home itself */}
+                    {/* Comparable sales, when the adjusted estimate leads */}
                     {adjusted && (
                       <div>
                         <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium inline-flex items-center gap-1">
-                          Justeret for din bolig
-                          <InfoTip text="Sammenlignelige salg, justeret for hvad boligen selv blev solgt for i forhold til naboerne dengang og for den stand, du har angivet. Se 'Din bolig mod naboerne' nedenfor." />
+                          Sammenlignelige salg
+                          <InfoTip text={COMPS_TIP} />
                         </p>
-                        <div className="flex items-baseline gap-2">
-                          <p className="text-base font-semibold">
-                            ~{formatDKK(adjusted.value)}
-                          </p>
-                          {adjustedPctChange != null && <PctBadge pct={adjustedPctChange} />}
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          {formatDKK(adjusted.low)}–{formatDKK(adjusted.high)}
-                        </p>
+                        {comps ? (
+                          <>
+                            <div className="flex items-baseline gap-2">
+                              <p className="text-base font-semibold">
+                                ~{formatDKK(comps.value)}
+                              </p>
+                              {compsPctChange != null && <PctBadge pct={compsPctChange} />}
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              {comps.sqm_price.toLocaleString("da-DK")} kr/m²
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {formatDKK(comps.low)}–{formatDKK(comps.high)}
+                            </p>
+                            <CompsConfidence comps={comps} />
+                          </>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">Ikke nok data</p>
+                        )}
                       </div>
                     )}
 

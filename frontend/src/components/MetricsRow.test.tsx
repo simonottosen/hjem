@@ -57,6 +57,58 @@ it("omits the public valuation when the property genuinely has none", () => {
   expect(screen.queryByText("Gns. offentlige vurderinger")).toBeNull();
 });
 
+const comps_estimate = {
+  value: 4_000_000,
+  sqm_price: 40_000,
+  low: 3_600_000,
+  high: 4_400_000,
+  confidence: "high" as const,
+  num_comps: 12,
+};
+
+const adjusted = {
+  value: 4_500_000,
+  low: 4_100_000,
+  high: 4_900_000,
+  typical: 4_000_000,
+  premium: 0.12,
+  kept: 0.1,
+  conditionThen: 0,
+  conditionToday: 0.02,
+  shareBelow: 0.7,
+  purchase: null,
+};
+
+// The text-2xl figure in the "Estimeret værdi" card is the one it leads with.
+function leadFigure(): string | null {
+  const card = screen.getByText("Estimeret værdi").closest('[data-slot="card"]');
+  return card?.querySelector("p.text-2xl")?.textContent ?? null;
+}
+
+it("leads with the estimate adjusted for the home and lists comparable sales below", () => {
+  render(<MetricsRow data={response({ comps_estimate })} adjusted={adjusted} />);
+
+  expect(leadFigure()).toContain("4.500.000");
+  const adjustedLabel = screen.getByText("Justeret for din boligs stand");
+  const compsLabel = screen.getByText("Sammenlignelige salg");
+  // Comparable sales comes after the adjusted figure, in the secondary grid.
+  expect(
+    adjustedLabel.compareDocumentPosition(compsLabel) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(compsLabel.closest(".border-t")).not.toBeNull();
+  expect(screen.getByText("~4.000.000 kr")).toBeDefined();
+  expect(screen.getByText("12 boliger")).toBeDefined();
+  expect(screen.queryByText("Justeret for din bolig")).toBeNull();
+});
+
+it("leads with comparable sales when there is nothing to adjust by", () => {
+  render(<MetricsRow data={response({ comps_estimate })} adjusted={null} />);
+
+  expect(leadFigure()).toContain("4.000.000");
+  expect(screen.getByText("Sammenlignelige salg").closest(".border-t")).toBeNull();
+  expect(screen.queryByText("Justeret for din boligs stand")).toBeNull();
+});
+
 it("shows the valuation when there is one", () => {
   const data = response({
     valuation: {
