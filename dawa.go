@@ -84,6 +84,23 @@ func (addr Address) Short() string {
 	return s
 }
 
+// SupplementaryTownName is the address's supplerende bynavn — "Hareskov" in
+// "Skovmose Alle 10, Hareskov, 3500 Værløse" — or "" when it has none. It is
+// not a column of its own, so it is read off the full designation, where it
+// sits between Short and the postcode. Boliga appends it to Short, and without
+// it every sale in such a village went unmatched.
+func (addr Address) SupplementaryTownName() string {
+	rest, ok := strings.CutPrefix(addr.DawaID, addr.Short()+", ")
+	if !ok {
+		return ""
+	}
+	i := strings.LastIndex(rest, ", ")
+	if i < 0 || !strings.HasPrefix(rest[i+2:], addr.PostalCode+" ") {
+		return ""
+	}
+	return rest[:i]
+}
+
 func (a Address) ToSlice() []string {
 	var door string
 	if a.Door != nil {
