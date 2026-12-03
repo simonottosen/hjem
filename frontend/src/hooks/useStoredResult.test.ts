@@ -227,20 +227,48 @@ it("writes a link that reads back as the same search", () => {
 it("keeps the condition answers in the link through a search", () => {
   openAt("?q=Flensborggade%2040&r=250");
 
-  writeConditionAnswers({ then: 2, today: 4 });
+  writeConditionAnswers({ owner: true, then: 2, today: 4 });
   writeSearchLink({ query: "Flensborggade 40", range: "500" }, "abc");
 
   const params = new URLSearchParams(window.location.search);
   expect(params.get("lookup")).toBe("abc");
   expect(params.get("r")).toBe("500");
-  expect(readConditionAnswers(window.location.search)).toEqual({ then: 2, today: 4 });
+  expect(params.get("o")).toBe("1");
+  expect(readConditionAnswers(window.location.search)).toEqual({ owner: true, then: 2, today: 4 });
 
   // Taking an answer back takes it out of the link.
-  writeConditionAnswers({ today: 4 });
+  writeConditionAnswers({ owner: true, today: 4 });
   expect(new URLSearchParams(window.location.search).get("c0")).toBeNull();
-  expect(readConditionAnswers(window.location.search)).toEqual({ then: undefined, today: 4 });
+  expect(readConditionAnswers(window.location.search)).toEqual({ owner: true, then: undefined, today: 4 });
+
+  // As does taking every answer back, ownership with them.
+  writeConditionAnswers({});
+  expect(new URLSearchParams(window.location.search).get("o")).toBeNull();
+  expect(readConditionAnswers(window.location.search)).toEqual({});
+});
+
+// Only an owner is asked about the home at purchase, so a non-owner's link
+// carries no such answer, and one edited in is not read.
+it("keeps a non-owner's link to the condition today", () => {
+  openAt("?q=Flensborggade%2040&r=250");
+  writeConditionAnswers({ owner: false, then: 2, today: 4 });
+  const params = new URLSearchParams(window.location.search);
+  expect(params.get("o")).toBe("0");
+  expect(params.get("c0")).toBeNull();
+  expect(params.get("c1")).toBe("4");
+
+  expect(readConditionAnswers("?q=x&o=0&c0=2&c1=4")).toEqual({ owner: false, today: 4 });
+});
+
+// Before the ownership question, both condition questions were put to the
+// owner, so a link with answers and no o= reads as an owner's.
+it("reads a link from before the ownership question as an owner's", () => {
+  expect(readConditionAnswers("?q=x&c0=2&c1=4")).toEqual({ owner: true, then: 2, today: 4 });
+  expect(readConditionAnswers("?q=x&c1=4")).toEqual({ owner: true, then: undefined, today: 4 });
+  expect(readConditionAnswers("?q=x")).toEqual({});
 });
 
 it("ignores a condition answer the page does not offer", () => {
-  expect(readConditionAnswers("?q=x&c0=6&c1=god")).toEqual({ then: undefined, today: undefined });
+  expect(readConditionAnswers("?q=x&c0=6&c1=god&o=ja")).toEqual({});
+  expect(readConditionAnswers("?q=x&c0=2&c1=4&o=ja")).toEqual({});
 });

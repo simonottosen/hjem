@@ -3,10 +3,9 @@ import { CircleDot, MapPin, PenLine, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { areaM2, formatKm2, type LonLat } from "@/lib/area";
 import { RANGES } from "@/hooks/useStoredResult";
-import type { ConditionAnswers } from "@/lib/compute";
 import { AddressCombobox } from "./AddressCombobox";
 import { AreaPicker } from "./AreaPicker";
-import { ConditionPicker } from "./ConditionPicker";
+import { answerOwner, ConditionPicker, OwnerPicker, type HomeAnswers } from "./ConditionPicker";
 import { Button } from "@/components/ui/button";
 
 // How the area around the address is chosen: a circle of the radius picked
@@ -19,12 +18,12 @@ interface SearchFormProps {
   range: string;
   mode: AreaMode;
   area: LonLat[] | null;
-  condition: ConditionAnswers;
+  condition: HomeAnswers;
   onQueryChange: (value: string) => void;
   onRangeChange: (value: string) => void;
   onModeChange: (value: AreaMode) => void;
   onAreaChange: (value: LonLat[] | null) => void;
-  onConditionChange: (value: ConditionAnswers) => void;
+  onConditionChange: (value: HomeAnswers) => void;
   onSearch: () => void;
   isLoading: boolean;
 }
@@ -60,9 +59,11 @@ const MODES: { mode: AreaMode; title: string; text: string; icon: ReactNode }[] 
 
 // The search in steps, each shown once the one before is done: pick the
 // address from the list, choose the area around it, say what condition the
-// home is in, search. The last question is the owner's to answer and is never
-// waited for: it changes no part of the lookup, only how the result is read
-// for this one home.
+// home is in, search. The condition questions are never waited for: they
+// change no part of the lookup, only how the result is read for this one
+// home. They start with whether the home is the user's own, because only its
+// owner can say what it was like when bought; anyone else checking a price
+// is asked only how it is today.
 export function SearchForm({
   query,
   range,
@@ -191,20 +192,29 @@ export function SearchForm({
       {picked && (
         <Step n={3} title="Boligens stand (valgfrit)">
           <p className="text-sm text-muted-foreground">
-            Er det din egen bolig, kan estimatet justeres for dens stand, sammenlignet med andre boliger i området.
+            Estimatet kan justeres for boligens stand, sammenlignet med andre boliger i området.
           </p>
-          <ConditionPicker
-            label="Da du købte den"
-            value={condition.then}
-            onChange={(then) => onConditionChange({ ...condition, then })}
+          <OwnerPicker
+            value={condition.owner}
+            onChange={(owner) => onConditionChange(answerOwner(condition, owner))}
             disabled={isLoading}
           />
-          <ConditionPicker
-            label="I dag, inkl. det du har renoveret"
-            value={condition.today}
-            onChange={(today) => onConditionChange({ ...condition, today })}
-            disabled={isLoading}
-          />
+          {condition.owner === true && (
+            <ConditionPicker
+              label="Da du købte den"
+              value={condition.then}
+              onChange={(then) => onConditionChange({ ...condition, then })}
+              disabled={isLoading}
+            />
+          )}
+          {condition.owner !== undefined && (
+            <ConditionPicker
+              label={condition.owner ? "I dag, inkl. det du har renoveret" : "Standen i dag"}
+              value={condition.today}
+              onChange={(today) => onConditionChange({ ...condition, today })}
+              disabled={isLoading}
+            />
+          )}
         </Step>
       )}
 

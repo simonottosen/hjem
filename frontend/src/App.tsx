@@ -11,7 +11,7 @@ import {
   type FullSearchLink,
   type LinkProblem,
 } from "@/hooks/useStoredResult";
-import type { ConditionAnswers } from "@/lib/compute";
+import type { HomeAnswers } from "@/components/ConditionPicker";
 import { SearchForm, type AreaMode } from "@/components/SearchForm";
 import { areaM2, formatKm2, type LonLat } from "@/lib/area";
 import { Button } from "@/components/ui/button";
@@ -102,15 +102,16 @@ export default function App() {
   // opens again on request.
   const [formOpen, setFormOpen] = useState(false);
 
-  // The condition of the home, as its owner rates it: when bought and today.
-  // Not part of the search. It changes how the result is read for this one
-  // home, on the page, and so can be answered or changed with a result
-  // already showing. Kept in the link so that it shows the same figures to
-  // whoever opens it.
-  const [condition, setCondition] = useState<ConditionAnswers>(() =>
+  // The condition of the home: whether the user owns it, and as they rate it,
+  // what it was like when bought (asked of an owner only) and today. Not part
+  // of the search. It changes how the result is read for this one home, on
+  // the page, and so can be answered or changed with a result already
+  // showing. Kept in the link so that it shows the same figures to whoever
+  // opens it.
+  const [condition, setCondition] = useState<HomeAnswers>(() =>
     readConditionAnswers(window.location.search)
   );
-  const changeCondition = useCallback((answers: ConditionAnswers) => {
+  const changeCondition = useCallback((answers: HomeAnswers) => {
     setCondition(answers);
     writeConditionAnswers(answers);
   }, []);
