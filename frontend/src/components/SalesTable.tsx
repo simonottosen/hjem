@@ -47,7 +47,7 @@ function BeforeBuilt({ s }: { s: SortedSale }) {
   return (
     <span
       className="ml-1 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground"
-      title={`Solgt før det nuværende hus blev opført (${s.build_year || s.addr?.built_year}). Bruges ikke i estimaterne.`}
+      title={`Solgt som grund eller før det nuværende hus fra ${s.build_year || s.addr?.built_year}. Bruges ikke i estimaterne.`}
     >
       Før nybyggeri
     </span>
@@ -89,7 +89,7 @@ export function SalesTable({
       // Kept in the table because the sale happened, but its kr/m² is the old
       // house's price over the new one's area and says nothing against the
       // year's average.
-      const beforeBuilt = soldBeforeBuilt(s, addr);
+      const beforeBuilt = soldBeforeBuilt(s, addr, data.sqmeters.global);
       const vsAvg =
         sqmPrice != null && areaAvg && areaAvg > 0 && !beforeBuilt
           ? ((sqmPrice - areaAvg) / areaAvg) * 100
@@ -136,7 +136,7 @@ export function SalesTable({
     });
 
     return items;
-  }, [sales, addrs, sortKey, sortDir, yearMeanMap, excludedAddrs]);
+  }, [sales, addrs, sortKey, sortDir, yearMeanMap, excludedAddrs, data.sqmeters.global]);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {

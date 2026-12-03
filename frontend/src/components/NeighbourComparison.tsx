@@ -4,8 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { answerOwner, CONDITIONS, ConditionPicker, OwnerPicker, type HomeAnswers } from "./ConditionPicker";
 
 interface NeighbourComparisonProps {
-  // Null while there is nothing to adjust by: no sale of the home and no
-  // answer about its condition today.
+  // Null while there is nothing to adjust by: no sale of the home, no answer
+  // about its condition today, and no house young enough for its age to count.
   estimate: AdjustedEstimate | null;
   // The home's latest sale when it was of the house that stood before the one
   // there now, built in builtYear. Its price is not held against anything.
@@ -162,8 +162,8 @@ export function NeighbourComparison({
               </>
             ) : replacedSale ? (
               <p className="text-xs text-muted-foreground">
-                Før det nuværende hus blev opført i {replacedSale.builtYear}. Prisen var for det gamle hus eller
-                grunden, så den bruges ikke, og estimatet kan kun justeres for standen i dag.
+                Solgt som grund eller før det nuværende hus fra {replacedSale.builtYear} stod færdigt. Prisen
+                siger ikke noget om huset i dag, så den bruges ikke, og estimatet justeres kun for standen i dag.
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
@@ -217,16 +217,23 @@ export function NeighbourComparison({
                   />
                   {!purchase && (
                     <p className="text-xs text-muted-foreground">
-                      Ikke relevant: købet var af huset, der stod før det nuværende.
+                      Ikke relevant: købet var af grunden eller af huset, der stod før det nuværende.
                     </p>
                   )}
                 </div>
               )}
-              <ConditionPicker
-                label={owner ? "Stand i dag, inkl. det du har renoveret" : "Standen i dag"}
-                value={condition.today}
-                onChange={(today) => onConditionChange({ ...condition, today })}
-              />
+              <div className="space-y-1">
+                <ConditionPicker
+                  label={owner ? "Stand i dag, inkl. det du har renoveret" : "Standen i dag"}
+                  value={condition.today}
+                  onChange={(today) => onConditionChange({ ...condition, today })}
+                />
+                {!condition.today && estimate?.ageFrom && estimate.conditionToday !== 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Ikke besvaret: regnet som et nyere hus fra {estimate.ageFrom}.
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -235,21 +242,31 @@ export function NeighbourComparison({
           <div className="space-y-2 border-t pt-3 text-sm">
             <dl className="max-w-md space-y-1">
               {purchase && <Row label={`Forskel til naboerne ${atSale}`} value={signed(purchase.gap)} />}
-              {purchase && condition.then && (
+              {purchase && (condition.then || estimate.conditionThen !== 0) && (
                 <Row
-                  label={`Heraf stand ved købet (${CONDITIONS[condition.then - 1]})`}
+                  label={
+                    condition.then
+                      ? `Heraf stand ved købet (${CONDITIONS[condition.then - 1]})`
+                      : `Heraf nyere hus ved købet (fra ${estimate.ageFrom})`
+                  }
                   value={signed(estimate.conditionThen)}
                 />
               )}
               {purchase && (
                 <Row
-                  label={`Regnes for varigt (${kept} % af ${condition.then ? "resten" : "forskellen"})`}
+                  label={`Regnes for varigt (${kept} % af ${
+                    condition.then || estimate.conditionThen !== 0 ? "resten" : "forskellen"
+                  })`}
                   value={signed(estimate.kept)}
                 />
               )}
-              {condition.today && (
+              {(condition.today || estimate.conditionToday !== 0) && (
                 <Row
-                  label={`Stand i dag (${CONDITIONS[condition.today - 1]})`}
+                  label={
+                    condition.today
+                      ? `Stand i dag (${CONDITIONS[condition.today - 1]})`
+                      : `Nyere hus (fra ${estimate.ageFrom})`
+                  }
                   value={signed(estimate.conditionToday)}
                 />
               )}
@@ -272,6 +289,8 @@ export function NeighbourComparison({
               {purchase?.capped && `Forskellen ${atSale} er usædvanligt stor og tæller kun med op til en grænse. `}
               Standen er sat i forhold til andre boliger i området, og et trin vejer mere, jo mere priserne på de
               sammenlignelige boliger spreder sig. Den er ikke registreret nogen steder, så dens betydning er et skøn.
+              {estimate.ageFrom &&
+                " Uden svar regnes et hus på højst 25 år for lidt bedre end naboerne: et nyt hus er i salg på ca. 6 % over sine sammenlignelige, faldende til ca. 1 % ved 16–25 år. Et svar om standen træder i stedet."}
             </p>
           </div>
         )}
