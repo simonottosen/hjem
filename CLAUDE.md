@@ -90,7 +90,7 @@ docker run -p 8080:8080 hjem
 - `src/lib/api.ts` — fetch() wrappers
 - `src/components/SearchForm.tsx` — The search in steps: pick the address, choose radius or drawn area, optionally say whether the home is the user's own ("Ejer du boligen?") and then what condition it is in today and, for an owner only, was in when bought, search
 - `src/components/ConditionPicker.tsx` — One condition question as five pills (Dårlig … Som ny), and `OwnerPicker`, the Ja/Nej ownership question asked before them; pressing the picked answer again clears it. `answerOwner` keeps the at-purchase answer to owners and drops every answer when ownership is taken back
-- `src/components/NeighbourComparison.tsx` — The card "Din bolig mod naboerne": the home against its comparable neighbours at purchase (for a non-owner, the last sale) and today, the questions again (they change no lookup), and how "Justeret for din boligs stand" in the estimates card is made
+- `src/components/NeighbourComparison.tsx` — The card "Din bolig mod naboerne": the home against its comparable neighbours at purchase (for a non-owner, the last sale) and today, each a strip of the neighbours as dots (`neighbourGaps`) with the home as ◆, then the questions again (they change no lookup), and how "Justeret for din boligs stand" in the estimates card is made
 - `src/components/SentenceFilter.tsx` — The text filter box (beta) in the sales card; what it removes is added to the exclusions, and what "Medtag … igen" names is taken out of them
 - `src/components/AddressCombobox.tsx` — The live address list (debounced `/api/suggest`, keyboard and ARIA combobox); a building opens to its units
 - `src/components/ui/` — Radix UI primitives (tabs, card, button, etc.)

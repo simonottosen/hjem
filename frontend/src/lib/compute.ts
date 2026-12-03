@@ -211,6 +211,18 @@ export interface CompsBenchmark {
   comps: Candidate[];
 }
 
+// One comparable neighbour as the page draws it: its gap to the benchmark in
+// log price, and its weight relative to the heaviest comp (0–1].
+export interface Neighbour {
+  gap: number;
+  weight: number;
+}
+
+export function neighbourGaps(b: CompsBenchmark): Neighbour[] {
+  const top = Math.max(...b.comps.map((c) => c.weight));
+  return b.comps.map((c) => ({ gap: Math.log(c.adjustedSqmPrice / b.sqmPrice), weight: c.weight / top }));
+}
+
 // The weighted share of the comps that sold for less per m² than sqmPrice.
 export function shareBelow(b: CompsBenchmark, sqmPrice: number): number {
   let below = 0;
@@ -409,6 +421,8 @@ export interface AdjustedEstimate {
     // The gap was larger than is believed and counted as the bound.
     capped: boolean;
     shareBelow: number;
+    // The neighbours of that day, against their benchmark then.
+    neighbours: Neighbour[];
   } | null;
 }
 
@@ -454,6 +468,7 @@ export function computeAdjustedEstimate(
         gap: Math.max(-MAX_OWN_GAP, Math.min(MAX_OWN_GAP, gap)),
         capped: Math.abs(gap) > MAX_OWN_GAP,
         shareBelow: shareBelow(then, sqmPrice),
+        neighbours: neighbourGaps(then),
       };
     }
   }

@@ -1,7 +1,13 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { LookupResponse } from "@/lib/types";
 import type { LonLat } from "@/lib/area";
-import { computeAdjustedEstimate, latestOwnSale, soldBeforeBuilt } from "@/lib/compute";
+import {
+  computeAdjustedEstimate,
+  computeCompsBenchmark,
+  latestOwnSale,
+  neighbourGaps,
+  soldBeforeBuilt,
+} from "@/lib/compute";
 import { MetricsRow } from "./MetricsRow";
 import { NeighbourComparison } from "./NeighbourComparison";
 import type { HomeAnswers } from "./ConditionPicker";
@@ -103,6 +109,15 @@ export function DashboardLayout({
     return computeAdjustedEstimate(primary, data.addresses, data.sales, data.sqmeters.global, condition);
   }, [data, condition]);
 
+  // Today's comparable neighbours for the card's strip, which shows them
+  // whether or not there is anything to adjust by.
+  const neighbours = useMemo(() => {
+    const primary = data.addresses?.[data.primary_idx];
+    if (!primary || !data.addresses || !data.sales) return null;
+    const today = computeCompsBenchmark(primary, data.addresses, data.sales, data.sqmeters.global, Date.now());
+    return today ? neighbourGaps(today) : null;
+  }, [data]);
+
   // The home's latest sale when it was of the house before the one there now,
   // which the estimate leaves out and the card says why.
   const replacedSale = useMemo(() => {
@@ -123,6 +138,7 @@ export function DashboardLayout({
         <NeighbourComparison
           estimate={adjusted}
           replacedSale={replacedSale}
+          neighbours={neighbours}
           typical={data.comps_estimate.value}
           condition={condition}
           onConditionChange={onConditionChange}
