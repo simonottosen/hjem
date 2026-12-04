@@ -20,6 +20,8 @@ const adjusted = {
   value: 4_512_345,
   low: 4_100_000,
   high: 4_900_000,
+  sqmPrice: 45_123,
+  typicalSqm: 40_000,
   typical: 4_000_000,
   premium: 0.12,
   kept: 0.1,
@@ -38,12 +40,17 @@ it("leads with the estimate adjusted for the home, rounded, and its interval", (
   expect(screen.getByRole("img", { name: "Bedste estimerede interval: 4.100.000 kr–4.900.000 kr" })).toBeTruthy();
   expect(screen.getByText("Høj tillid · 12 sammenlignelige boliger")).toBeTruthy();
   expect(screen.getByText("100 m² · 4 vær. · fra 1930 · energimærke C")).toBeTruthy();
+  // Per m², which is what compares between homes: the figure and its range.
+  expect(screen.getByText(/^45\.123 kr\/m²/).textContent).toBe("45.123 kr/m² × 100 m²");
+  expect(screen.getByText("41.000 kr/m²")).toBeTruthy();
+  expect(screen.getByText("49.000 kr/m²")).toBeTruthy();
 });
 
 it("leads with comparable sales when there is nothing to adjust by", () => {
   render(<EstimateHero data={response({ comps_estimate })} adjusted={null} />);
 
   expect(screen.getByText("~4,00 mio. kr")).toBeTruthy();
+  expect(screen.getByText(/^40\.000 kr\/m²/).textContent).toBe("40.000 kr/m² × 100 m²");
   expect(screen.getByText("Estimeret værdi i dag, ud fra sammenlignelige salg")).toBeTruthy();
 });
 
@@ -58,7 +65,9 @@ it("holds the estimate against the home's latest sale", () => {
   const sales = [{ addr_idx: 0, amount: 2_000_000, sq_meters: 100, rooms: 4, build_year: 1930, when: "2016-03-01T00:00:00Z" }];
   render(<EstimateHero data={response({ comps_estimate, sales })} adjusted={null} />);
 
-  expect(screen.getByText(/Seneste salg: 2\.000\.000 kr, 1\. mar\. 2016\. Estimatet ligger 100 % over\./)).toBeTruthy();
+  expect(
+    screen.getByText(/Seneste salg: 2\.000\.000 kr \(20\.000 kr\/m²\), 1\. mar\. 2016\. Estimatet ligger 100 % over\./)
+  ).toBeTruthy();
 });
 
 // The old house's price says nothing about the new one, so nothing is
@@ -68,5 +77,7 @@ it("does not hold the estimate against a sale of the house that stood before", (
   render(<EstimateHero data={response({ comps_estimate, sales })} adjusted={null} />);
 
   expect(screen.getByText(/før det nuværende hus fra 2022/)).toBeTruthy();
+  // Nor is it given per m²: the old house's price over the new one's area.
+  expect(screen.getByText(/Seneste salg:/).textContent).not.toMatch(/kr\/m²/);
   expect(screen.queryByText(/Estimatet ligger/)).toBeNull();
 });

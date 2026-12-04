@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ChevronDown } from "lucide-react";
 import { OWN_GAP_WEIGHT, type AdjustedEstimate, type Neighbour } from "@/lib/compute";
 import type { Address } from "@/lib/types";
-import { formatDKK, formatDate } from "@/lib/formatting";
+import { formatDKK, formatDate, formatSqm } from "@/lib/formatting";
 import { answerOwner, CONDITIONS, ConditionPicker, OwnerPicker, type HomeAnswers } from "./ConditionPicker";
 
 interface NeighbourComparisonProps {
@@ -16,8 +16,10 @@ interface NeighbourComparisonProps {
   neighbours?: Neighbour[] | null;
   // The lookup's addresses, by which a dot names the neighbour it is.
   addresses?: Address[] | null;
-  // What the comparable neighbours alone say the home is worth today.
+  // What the comparable neighbours alone say the home is worth today, in all
+  // and per m².
   typical: number;
+  typicalSqm: number;
   condition: HomeAnswers;
   onConditionChange: (value: HomeAnswers) => void;
 }
@@ -80,16 +82,18 @@ interface StripProps {
   home: number | null;
   label: string;
   addresses?: Address[] | null;
+  // The day the strip compares on, as the note says it: "i dag", "ved købet".
+  at: string;
 }
 
 // One day's comparable neighbours as dots, sized by how much each counts, and
 // the home as the diamond the page marks it with everywhere. Pointing at the
 // strip, or tapping it on a phone, names the neighbour nearest the pointer:
-// which home it is, what it sold for and when, and how far from the typical
-// neighbour that puts it. The nearest and not the one under the pointer,
+// which home it is, what it sold for in all and per m² and when, and what
+// that per m² comes to on the strip's day, which is what the dot is placed by. The nearest and not the one under the pointer,
 // because a dot is a few pixels wide and they lie on top of each other, which
 // no finger can pick between.
-function Strip({ neighbours, home, label, addresses }: StripProps) {
+function Strip({ neighbours, home, label, addresses, at }: StripProps) {
   const [active, setActive] = useState<number | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
@@ -163,9 +167,11 @@ function Strip({ neighbours, home, label, addresses }: StripProps) {
         >
           <p className="font-medium">{addresses?.[shown.addrIdx]?.full_txt ?? "Sammenlignelig nabo"}</p>
           <p className="tabular-nums text-muted-foreground">
-            {formatDKK(shown.amount)} · {formatDate(shown.when)}
+            {formatDKK(shown.amount)} · {formatSqm(shown.sqmPrice)} · {formatDate(shown.when)}
           </p>
-          <p className="tabular-nums text-muted-foreground">{signed(shown.gap)} pr. m² mod den typiske nabo</p>
+          <p className="tabular-nums text-muted-foreground">
+            Svarer til {formatSqm(shown.adjustedSqmPrice)} {at}, {signed(shown.gap)} mod den typiske nabo
+          </p>
         </div>
       )}
     </div>
@@ -211,6 +217,7 @@ export function NeighbourComparison({
   neighbours,
   addresses,
   typical,
+  typicalSqm,
   condition,
   onConditionChange,
 }: NeighbourComparisonProps) {
@@ -233,19 +240,28 @@ export function NeighbourComparison({
               <p className="text-xs text-muted-foreground">
                 {sold ? `${owner ? "Ved købet" : "Seneste salg"} · ${formatDate(sold.when)}` : "Ved købet"}
               </p>
-              {sold && <p className="text-sm font-semibold tabular-nums">{formatDKK(sold.amount)}</p>}
+              {sold && (
+                <p className="text-sm tabular-nums">
+                  <span className="font-semibold">{formatDKK(sold.amount)}</span>
+                  {/* Per m² only for a sale of the house there now: the price
+                      of the one before over today's area is no kr/m² at all. */}
+                  {purchase && <span className="text-muted-foreground"> · {formatSqm(purchase.sqmPrice)}</span>}
+                </p>
+              )}
             </div>
             {purchase ? (
               <>
                 <Strip
                   neighbours={purchase.neighbours}
                   addresses={addresses}
+                  at={atSale}
                   home={purchase.gap}
                   label={`Ved salget ${against(purchase.gap)} de sammenlignelige naboer`}
                 />
                 <p className="text-xs text-muted-foreground">
                   {against(Math.log(purchase.amount / purchase.typical))} sammenlignelige naboer dengang (~
-                  {formatDKK(purchase.typical)}) · dyrere end {share(purchase.shareBelow)} af dem
+                  {formatDKK(purchase.typical)}, {formatSqm(purchase.typicalSqm)}) · dyrere end{" "}
+                  {share(purchase.shareBelow)} af dem
                 </p>
               </>
             ) : replacedSale ? (
@@ -264,13 +280,17 @@ export function NeighbourComparison({
           <div className="space-y-1">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <p className="text-xs text-muted-foreground">I dag</p>
-              <p className="text-sm font-semibold tabular-nums">~{formatDKK(estimate ? estimate.value : typical)}</p>
+              <p className="text-sm tabular-nums">
+                <span className="font-semibold">~{formatDKK(estimate ? estimate.value : typical)}</span>
+                <span className="text-muted-foreground"> · {formatSqm(estimate ? estimate.sqmPrice : typicalSqm)}</span>
+              </p>
             </div>
             {neighbours && neighbours.length > 0 && (
               <>
                 <Strip
                   neighbours={neighbours}
                   addresses={addresses}
+                  at="i dag"
                   home={estimate ? estimate.premium : 0}
                   label={`I dag ${against(estimate ? estimate.premium : 0)} de sammenlignelige naboer`}
                 />
@@ -280,7 +300,8 @@ export function NeighbourComparison({
             <p className="text-xs text-muted-foreground">
               {estimate ? (
                 <>
-                  {against(estimate.premium)} sammenlignelige naboer (~{formatDKK(estimate.typical)}) · dyrere end{" "}
+                  {against(estimate.premium)} sammenlignelige naboer (~{formatDKK(estimate.typical)},{" "}
+                  {formatSqm(estimate.typicalSqm)}) · dyrere end{" "}
                   {share(estimate.shareBelow)} af dem
                 </>
               ) : owner === undefined ? (

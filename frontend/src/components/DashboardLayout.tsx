@@ -184,6 +184,7 @@ export function DashboardLayout({
               neighbours={neighbours}
               addresses={data.addresses}
               typical={data.comps_estimate.value}
+              typicalSqm={data.comps_estimate.sqm_price}
               condition={condition}
               onConditionChange={onConditionChange}
             />
