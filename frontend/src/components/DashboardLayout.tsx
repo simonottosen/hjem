@@ -10,7 +10,7 @@ import {
   neighbourGaps,
   soldBeforeBuilt,
 } from "@/lib/compute";
-import { inRange, marketSentence, marketSeries, ownSalePoints } from "@/lib/market";
+import { inRange, marketSentence, marketSeries, monthlySentence, monthlySeries, ownSalePoints } from "@/lib/market";
 import { EstimateHero } from "./EstimateHero";
 import { EstimateMethods } from "./EstimateMethods";
 import { NeighbourComparison } from "./NeighbourComparison";
@@ -134,8 +134,21 @@ export function DashboardLayout({
     return { when: own.when, amount: own.amount, builtYear: own.build_year > 0 ? own.build_year : primary.built_year };
   }, [data]);
 
-  const market = useMemo(() => inRange(marketSeries(data.sqmeters.global), timeRange), [data, timeRange]);
-  const ownSales = useMemo(() => inRange(ownSalePoints(data), timeRange), [data, timeRange]);
+  // A year or less is shown month by month, from the sales themselves; longer
+  // periods year by year, from the server's means. The months are counted from
+  // `rawData`, as the server's means are, so an exclusion moves neither.
+  const monthly = timeRange[1] - timeRange[0] <= 366 * DAY;
+  const market = useMemo(
+    () => (monthly ? monthlySeries(rawData, timeRange) : inRange(marketSeries(data.sqmeters.global), timeRange)),
+    [monthly, data, rawData, timeRange]
+  );
+  const ownSales = useMemo(
+    () =>
+      monthly
+        ? ownSalePoints(data).filter((o) => o.t >= timeRange[0] && o.t <= timeRange[1])
+        : inRange(ownSalePoints(data), timeRange),
+    [monthly, data, timeRange]
+  );
 
   const nSales = rawData.sales?.length ?? 0;
   const nAddresses = rawData.addresses?.length ?? 0;
@@ -182,10 +195,13 @@ export function DashboardLayout({
       <Divider />
       <Section
         title="Markedet omkring dig"
-        lede={marketSentence(market) ?? "Hvad en kvadratmeter er blevet solgt for i området, år for år."}
+        lede={
+          (monthly ? monthlySentence(market) : marketSentence(market)) ??
+          "Hvad en kvadratmeter er blevet solgt for i området, år for år."
+        }
       >
         <PeriodPicker domain={[domainMin, domainMax]} value={timeRange} onChange={setTimeRange} />
-        <MarketChart points={market} own={ownSales} />
+        <MarketChart points={market} own={ownSales} months={monthly ? timeRange : undefined} />
       </Section>
 
       <Divider />
