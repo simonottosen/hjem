@@ -2,6 +2,12 @@ export function formatDKK(amount: number): string {
   return amount.toLocaleString("da-DK") + " kr";
 }
 
+// A price per square metre, "58.437 kr/m²": whole kroner, since the öre of
+// an average say nothing.
+export function formatSqm(sqmPrice: number): string {
+  return `${Math.round(sqmPrice).toLocaleString("da-DK")} kr/m²`;
+}
+
 // A price as it is said aloud, "12,2 mio. kr": three figures, which is
 // already more than an estimate knows. Under a million, the nearest thousand.
 export function formatMio(amount: number): string {

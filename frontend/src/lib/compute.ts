@@ -142,6 +142,8 @@ interface Candidate {
   addrIdx: number;
   when: string;
   amount: number;
+  // What it sold for per m², before the market adjustment.
+  sqmPrice: number;
 }
 
 // What the comparable neighbours sold for per m² as of a date: the comps
@@ -159,13 +161,16 @@ export interface CompsBenchmark {
 
 // One comparable neighbour as the page draws it: its gap to the benchmark in
 // log price, its weight relative to the heaviest comp (0–1], and the sale it
-// is, for the dot to say when pointed at.
+// is, for the dot to say when pointed at: its price, its kr/m² as sold, and
+// that kr/m² carried to the benchmark's date, which is what the gap compares.
 export interface Neighbour {
   gap: number;
   weight: number;
   addrIdx: number;
   when: string;
   amount: number;
+  sqmPrice: number;
+  adjustedSqmPrice: number;
 }
 
 export function neighbourGaps(b: CompsBenchmark): Neighbour[] {
@@ -176,6 +181,8 @@ export function neighbourGaps(b: CompsBenchmark): Neighbour[] {
     addrIdx: c.addrIdx,
     when: c.when,
     amount: c.amount,
+    sqmPrice: c.sqmPrice,
+    adjustedSqmPrice: c.adjustedSqmPrice,
   }));
 }
 
@@ -275,7 +282,7 @@ export function computeCompsBenchmark(
     const weight = wTime * wSize * wRooms * wAge * wDist;
     if (weight < 1e-6) continue;
 
-    candidates.push({ adjustedSqmPrice: adjusted, weight, addrIdx: s.addr_idx, when: s.when, amount: s.amount });
+    candidates.push({ adjustedSqmPrice: adjusted, weight, addrIdx: s.addr_idx, when: s.when, amount: s.amount, sqmPrice });
   }
 
   if (candidates.length < MIN_COMPS) return null;
@@ -391,6 +398,10 @@ export interface AdjustedEstimate {
   value: number;
   low: number;
   high: number;
+  // The value per m² of the home today, and what the comparable neighbours
+  // sell for per m².
+  sqmPrice: number;
+  typicalSqm: number;
   // What the comparable neighbours alone say the home is worth today.
   typical: number;
   // The home's premium over that, and the three parts it is the sum of, all
@@ -410,6 +421,9 @@ export interface AdjustedEstimate {
     when: string;
     amount: number;
     typical: number;
+    // What the home sold for per m², and the neighbours per m² that day.
+    sqmPrice: number;
+    typicalSqm: number;
     gap: number;
     // The gap was larger than is believed and counted as the bound.
     capped: boolean;
@@ -459,6 +473,8 @@ export function computeAdjustedEstimate(
         when: own.when,
         amount: own.amount,
         typical: Math.round(then.sqmPrice * ownSize),
+        sqmPrice,
+        typicalSqm: then.sqmPrice,
         gap: Math.max(-MAX_OWN_GAP, Math.min(MAX_OWN_GAP, gap)),
         capped: Math.abs(gap) > MAX_OWN_GAP,
         shareBelow: shareBelow(then, sqmPrice),
@@ -487,6 +503,8 @@ export function computeAdjustedEstimate(
 
   return {
     value: Math.round(sqmPrice * size),
+    sqmPrice,
+    typicalSqm: today.sqmPrice,
     low: Math.round(sqmPrice * Math.exp(-band) * size),
     high: Math.round(sqmPrice * Math.exp(band) * size),
     typical: Math.round(today.sqmPrice * size),
