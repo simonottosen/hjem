@@ -1,7 +1,7 @@
 import type { LookupResponse } from "@/lib/types";
 import { soldBeforeBuilt, type AdjustedEstimate } from "@/lib/compute";
 import { ownSales } from "@/lib/estimates";
-import { formatDKK, formatDate, formatMio } from "@/lib/formatting";
+import { formatDKK, formatDate, formatMio, formatSqm } from "@/lib/formatting";
 
 interface EstimateHeroProps {
   data: LookupResponse;
@@ -12,8 +12,9 @@ interface EstimateHeroProps {
 
 const CONFIDENCE = { high: "Høj", medium: "Middel", low: "Lav" } as const;
 
-// The span the estimate is believed to lie in, with the estimate marked on it.
-function RangeBar({ low, high, value }: { low: number; high: number; value: number }) {
+// The span the estimate is believed to lie in, with the estimate marked on it,
+// in kroner and, where the home's size is known, per m².
+function RangeBar({ low, high, value, size }: { low: number; high: number; value: number; size: number }) {
   const at = high > low ? Math.min(1, Math.max(0, (value - low) / (high - low))) : 0.5;
   return (
     <div className="mx-auto max-w-sm">
@@ -32,6 +33,12 @@ function RangeBar({ low, high, value }: { low: number; high: number; value: numb
         <span>{formatMio(low)}</span>
         <span>{formatMio(high)}</span>
       </div>
+      {size > 0 && (
+        <div className="flex justify-between text-xs tabular-nums text-faint">
+          <span>{formatSqm(low / size)}</span>
+          <span>{formatSqm(high / size)}</span>
+        </div>
+      )}
       <p className="mt-1 text-xs text-faint">Bedste estimerede interval</p>
     </div>
   );
@@ -47,6 +54,14 @@ export function EstimateHero({ data, adjusted }: EstimateHeroProps) {
   const primary = data.addresses?.[data.primary_idx];
   const comps = data.comps_estimate;
   const lead = adjusted ?? comps ?? null;
+  const size = primary?.building_size ?? 0;
+  // Per m² is what compares between homes, so it stands under the figure.
+  const leadSqm = adjusted ? adjusted.sqmPrice : comps?.sqm_price;
+  // What a sale of the home came to per m², over the area it was sold with.
+  const perSqm = (s: { amount: number; sq_meters: number }) => {
+    const area = s.sq_meters > 0 ? s.sq_meters : size;
+    return area > 0 ? ` (${formatSqm(s.amount / area)})` : "";
+  };
 
   const [lastSale, prevSale] = ownSales(data);
   // A last sale of the house before the one there now is shown, but the
@@ -78,6 +93,11 @@ export function EstimateHero({ data, adjusted }: EstimateHeroProps) {
         <p className="font-serif text-[50px] leading-none tracking-[-0.025em] sm:text-[64px]">
           {lead ? `~${formatMio(lead.value)}` : "Ikke nok data"}
         </p>
+        {leadSqm !== undefined && size > 0 && (
+          <p className="text-xl tabular-nums">
+            {formatSqm(leadSqm)} <span className="text-muted-foreground">× {size} m²</span>
+          </p>
+        )}
         <p className="text-lg leading-[26px] text-muted-foreground">
           {!lead
             ? "For få sammenlignelige salg i området til et estimat."
@@ -87,7 +107,7 @@ export function EstimateHero({ data, adjusted }: EstimateHeroProps) {
         </p>
       </div>
 
-      {lead && <RangeBar low={lead.low} high={lead.high} value={lead.value} />}
+      {lead && <RangeBar low={lead.low} high={lead.high} value={lead.value} size={size} />}
 
       <div className="space-y-1 text-sm text-muted-foreground">
         {comps && (
@@ -97,7 +117,9 @@ export function EstimateHero({ data, adjusted }: EstimateHeroProps) {
         )}
         {lastSale && (
           <p>
-            Seneste salg: {formatDKK(lastSale.amount)}, {formatDate(lastSale.when)}
+            Seneste salg: {formatDKK(lastSale.amount)}
+            {/* The old house's price over today's area is no kr/m². */}
+            {!lastBeforeBuilt && perSqm(lastSale)}, {formatDate(lastSale.when)}
             {lastBeforeBuilt
               ? `, før det nuværende hus fra ${lastSale.build_year || primary!.built_year}.`
               : since !== null
@@ -107,7 +129,8 @@ export function EstimateHero({ data, adjusted }: EstimateHeroProps) {
         )}
         {prevSale && (
           <p className="text-faint">
-            Forrige: {formatDKK(prevSale.amount)}, {formatDate(prevSale.when)}
+            Forrige: {formatDKK(prevSale.amount)}
+            {!soldBeforeBuilt(prevSale, primary!, data.sqmeters.global) && perSqm(prevSale)}, {formatDate(prevSale.when)}
           </p>
         )}
       </div>

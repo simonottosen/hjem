@@ -20,6 +20,8 @@ const adjusted = {
   value: 4_500_000,
   low: 4_100_000,
   high: 4_900_000,
+  sqmPrice: 45_000,
+  typicalSqm: 40_000,
   typical: 4_000_000,
   premium: 0.12,
   kept: 0.1,

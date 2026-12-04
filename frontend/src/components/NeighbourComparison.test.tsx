@@ -13,6 +13,8 @@ const RENOVATED: AdjustedEstimate = {
   value: 4_215_166,
   low: 3_500_000,
   high: 4_850_000,
+  sqmPrice: 42_152,
+  typicalSqm: 40_000,
   typical: 4_000_000,
   premium: 0.0524,
   kept: -0.0337,
@@ -24,10 +26,14 @@ const RENOVATED: AdjustedEstimate = {
     when: "2016-03-01T00:00:00Z",
     amount: 2_460_000,
     typical: 3_000_000,
+    sqmPrice: 24_600,
+    typicalSqm: 30_000,
     gap: Math.log(0.82),
     capped: false,
     shareBelow: 0.2,
-    neighbours: [{ gap: 0, weight: 1, addrIdx: 1, when: "2015-09-01T00:00:00Z", amount: 3_000_000 }],
+    neighbours: [
+      { gap: 0, weight: 1, addrIdx: 1, when: "2015-09-01T00:00:00Z", amount: 3_000_000, sqmPrice: 25_000, adjustedSqmPrice: 30_000 },
+    ],
   },
 };
 
@@ -36,6 +42,7 @@ it("shows the home against its neighbours at purchase and today, and how the fig
     <NeighbourComparison
       estimate={RENOVATED}
       typical={4_000_000}
+      typicalSqm={40_000}
       condition={{ owner: true, then: 2, today: 4 }}
       onConditionChange={vi.fn()}
     />
@@ -43,6 +50,11 @@ it("shows the home against its neighbours at purchase and today, and how the fig
 
   expect(screen.getByText(/^Ved købet · /)).toBeTruthy();
   expect(screen.getByText("2.460.000 kr")).toBeTruthy();
+  // The home and its neighbours per m² too, which is what compares.
+  expect(screen.getByText("· 24.600 kr/m²")).toBeTruthy();
+  expect(screen.getByText("· 42.152 kr/m²")).toBeTruthy();
+  expect(screen.getByText(/dengang \(~3\.000\.000 kr, 30\.000 kr\/m²\)/)).toBeTruthy();
+  expect(screen.getByText(/naboer \(~4\.000\.000 kr, 40\.000 kr\/m²\)/)).toBeTruthy();
   expect(screen.getByText(/18 % under sammenlignelige naboer dengang/)).toBeTruthy();
   expect(screen.getByText(/dyrere end 20 % af dem/)).toBeTruthy();
   expect(screen.getByText("~4.215.166 kr")).toBeTruthy();
@@ -62,6 +74,7 @@ it("hands a changed answer on, keeping the other", () => {
     <NeighbourComparison
       estimate={RENOVATED}
       typical={4_000_000}
+      typicalSqm={40_000}
       condition={{ owner: true, then: 2, today: 4 }}
       onConditionChange={onConditionChange}
     />
@@ -79,7 +92,8 @@ it("hands a changed answer on, keeping the other", () => {
 // neighbours' figure, and the one question that can be asked.
 it("asks only for the condition today when the home has no sale", () => {
   render(
-    <NeighbourComparison estimate={null} typical={4_000_000} condition={{ owner: true }} onConditionChange={vi.fn()} />
+    <NeighbourComparison estimate={null} typical={4_000_000}
+      typicalSqm={40_000} condition={{ owner: true }} onConditionChange={vi.fn()} />
   );
 
   expect(screen.getByText("~4.000.000 kr")).toBeTruthy();
@@ -96,6 +110,7 @@ it("shows a non-owner the last sale, and asks only for the condition today", () 
     <NeighbourComparison
       estimate={{ ...RENOVATED, conditionThen: 0 }}
       typical={4_000_000}
+      typicalSqm={40_000}
       condition={{ owner: false, today: 4 }}
       onConditionChange={vi.fn()}
     />
@@ -123,6 +138,7 @@ it("asks whose home it is before any condition question", () => {
     <NeighbourComparison
       estimate={{ ...RENOVATED, conditionThen: 0, conditionToday: 0 }}
       typical={4_000_000}
+      typicalSqm={40_000}
       condition={{}}
       onConditionChange={onConditionChange}
     />
@@ -146,6 +162,7 @@ it("drops the condition at purchase when the answer turns to Nej", () => {
     <NeighbourComparison
       estimate={RENOVATED}
       typical={4_000_000}
+      typicalSqm={40_000}
       condition={{ owner: true, then: 2, today: 4 }}
       onConditionChange={onConditionChange}
     />
@@ -163,13 +180,15 @@ it("shows a sale of the house before the one there now, says why it is not used,
       estimate={null}
       replacedSale={{ when: "2019-02-26T00:00:00Z", amount: 3_600_000, builtYear: 2022 }}
       typical={10_000_000}
+      typicalSqm={45_000}
       condition={{ owner: true }}
       onConditionChange={vi.fn()}
     />
   );
 
   expect(screen.getByText(/^Ved købet · /)).toBeTruthy();
-  expect(screen.getByText("3.600.000 kr")).toBeTruthy();
+  // No kr/m² for it: the old house's price over today's area is none.
+  expect(screen.getByText("3.600.000 kr").parentElement!.textContent).toBe("3.600.000 kr");
   expect(screen.getByText(/Solgt som grund eller før det nuværende hus fra 2022/)).toBeTruthy();
   // Shown, so that its absence is not mistaken for a fault, but not answerable.
   const then = within(screen.getByRole("radiogroup", { name: "Stand ved købet" }));
@@ -186,6 +205,7 @@ it("says when a young house's age stands in for its condition today", () => {
       estimate={{ ...RENOVATED, premium: 0.058, kept: 0, conditionThen: 0, conditionToday: 0.058, ageFrom: 2022, purchase: null }}
       replacedSale={{ when: "2019-02-26T00:00:00Z", amount: 3_600_000, builtYear: 2022 }}
       typical={10_000_000}
+      typicalSqm={45_000}
       condition={{ owner: true }}
       onConditionChange={vi.fn()}
     />
@@ -204,6 +224,7 @@ it("keeps the questions in a closed box that sums up the answers", () => {
     <NeighbourComparison
       estimate={RENOVATED}
       typical={4_000_000}
+      typicalSqm={40_000}
       condition={{ owner: true, then: 2, today: 4 }}
       onConditionChange={vi.fn()}
     />
@@ -216,7 +237,8 @@ it("keeps the questions in a closed box that sums up the answers", () => {
 });
 
 it("says in the closed box when nothing has been answered", () => {
-  render(<NeighbourComparison estimate={null} typical={4_000_000} condition={{}} onConditionChange={vi.fn()} />);
+  render(<NeighbourComparison estimate={null} typical={4_000_000}
+      typicalSqm={40_000} condition={{}} onConditionChange={vi.fn()} />);
 
   expect(screen.getByText(/^Ikke besvaret\. Fold ud for at justere/)).toBeTruthy();
 });
@@ -229,6 +251,7 @@ it("names the neighbour a dot is when it is pointed at", () => {
     <NeighbourComparison
       estimate={RENOVATED}
       typical={4_000_000}
+      typicalSqm={40_000}
       addresses={[address({ full_txt: "Min Vej 1" }), address({ full_txt: "Nabovej 7, 2650 Hvidovre" })]}
       condition={{ owner: true, then: 2, today: 4 }}
       onConditionChange={() => {}}
@@ -240,8 +263,8 @@ it("names the neighbour a dot is when it is pointed at", () => {
   fireEvent.pointerMove(strip, { clientX: 100, pointerType: "mouse" });
   const note = screen.getByRole("status");
   expect(note.textContent).toContain("Nabovej 7, 2650 Hvidovre");
-  expect(note.textContent).toContain("3.000.000 kr");
-  expect(note.textContent).toContain("+0,0 % pr. m² mod den typiske nabo");
+  expect(note.textContent).toContain("3.000.000 kr · 25.000 kr/m² · 1. sep. 2015");
+  expect(note.textContent).toContain("Svarer til 30.000 kr/m² ved købet, +0,0 % mod den typiske nabo");
 
   fireEvent.pointerLeave(strip, { pointerType: "mouse" });
   expect(screen.queryByRole("status")).toBeNull();
