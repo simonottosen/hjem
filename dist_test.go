@@ -18,6 +18,11 @@ func TestPageIsNotKeptButItsHashedFilesAre(t *testing.T) {
 		t.Errorf("page: Cache-Control %q, want no-cache", got)
 	}
 
+	// CI tests the Go side against an empty placeholder page, with no
+	// frontend built, and then there is no bundle to ask for.
+	if page.Body.Len() == 0 {
+		t.Skip("no frontend build embedded")
+	}
 	src := regexp.MustCompile(`src="(/dist/app-[^"]+\.js)"`).FindSubmatch(page.Body.Bytes())
 	if src == nil {
 		t.Fatalf("page names no hashed main bundle:\n%s", page.Body.String())
