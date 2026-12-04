@@ -1,10 +1,12 @@
 import type { Address, LookupResponse } from "./types";
 import { soldBeforeBuilt } from "./compute";
 
-// One year of the area's market: what a square metre sold for on average, and
-// how many sales that average rests on.
+// One year, or one month, of the area's market: what a square metre sold for
+// on average, and how many sales that average rests on.
 export interface MarketPoint {
   year: number;
+  // 0–11 for a month's point; absent for a year's.
+  month?: number;
   // Mid-year, so that a year's mean sits in the middle of the sales it is the
   // mean of when the home's own sales are drawn beside it.
   t: number;
@@ -31,6 +33,39 @@ export function inRange<T extends { t: number }>(points: T[], range: [number, nu
   return points.filter((p) => p.t >= from && p.t < to);
 }
 
+// The months of the last year, with the sales they hold: the yearly index
+// month by month, by the server's rules for it (SalesStatistics): the sales
+// after its outlier filter, each price over the home's registered area, and
+// none of a house that has since been replaced. A month without a sale has no
+// point. Few sales fall in one month in one neighbourhood, so a point is only
+// as good as its n, which the chart's tooltip gives.
+export function monthlySeries(data: LookupResponse, range: [number, number]): MarketPoint[] {
+  const months = new Map<number, { year: number; month: number; sum: number; n: number }>();
+  for (const s of data.sales ?? []) {
+    const when = new Date(s.when);
+    const t = when.getTime();
+    if (t < range[0] || t > range[1]) continue;
+    const addr = data.addresses?.[s.addr_idx];
+    if (!addr || addr.building_size <= 0 || soldBeforeBuilt(s, addr)) continue;
+    const key = when.getUTCFullYear() * 12 + when.getUTCMonth();
+    const m = months.get(key) ?? { year: when.getUTCFullYear(), month: when.getUTCMonth(), sum: 0, n: 0 };
+    m.sum += s.amount / addr.building_size;
+    m.n += 1;
+    months.set(key, m);
+  }
+  return [...months.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, m]) => ({ year: m.year, month: m.month, t: Date.UTC(m.year, m.month, 15), mean: m.sum / m.n, n: m.n }));
+}
+
+// The last twelve months of the domain, from the first of the month eleven
+// before the latest.
+export function lastYearRange(domain: [number, number]): [number, number] {
+  const end = new Date(domain[1]);
+  const start = Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - 11, 1);
+  return [Math.max(domain[0], start), domain[1]];
+}
+
 // The last `years` years of the domain, from the first of January, or all of
 // it for null.
 export function presetRange(years: number | null, domain: [number, number]): [number, number] {
@@ -41,6 +76,19 @@ export function presetRange(years: number | null, domain: [number, number]): [nu
 
 const whole = (n: number) => Math.round(n).toLocaleString("da-DK");
 const pct = (n: number) => Math.abs(n).toLocaleString("da-DK", { maximumFractionDigits: n < 10 && n > -10 ? 1 : 0 });
+
+// The month view in a sentence: how many sales the year holds and their
+// average. Not a change from first month to last, which with a handful of
+// sales a month would be mostly which homes happened to sell.
+export function monthlySentence(points: MarketPoint[]): string | null {
+  const n = points.reduce((sum, p) => sum + p.n, 0);
+  if (n === 0) return null;
+  const mean = points.reduce((sum, p) => sum + p.mean * p.n, 0) / n;
+  return (
+    `Det seneste år er der solgt ${n} ${n === 1 ? "bolig" : "boliger"} i området, til i gennemsnit ${whole(mean)} kr/m². ` +
+    "Hver prik er en måneds gennemsnit."
+  );
+}
 
 // What the chart shows, in a sentence: the change over the years in view, and
 // over the last of them.
