@@ -16,14 +16,15 @@ export default defineConfig({
     outDir: "dist",
     rollupOptions: {
       output: {
-        entryFileNames: "app.bundle.js",
-        // Hashless, because the server embeds whatever is in dist and the
-        // entry point is served no-cache — a hashed chunk name would survive
-        // a deploy in nobody's cache but still bloat the embedded binary with
-        // every past build. Unhashed chunks need the entry's no-cache too,
-        // which Routes() in api.go gives the whole /dist/ tree.
-        chunkFileNames: "[name].bundle.js",
-        assetFileNames: "assets/[name].[ext]",
+        // Every file but index.html is named by its content, so a name is
+        // never reused for other bytes. Unhashed, a page loaded before a
+        // deploy could fetch the new map chunk under the old name and load it
+        // against the old main bundle, and fail. The build empties dist first, so old builds do not pile
+        // up in the embedded binary. index.html, which names the current
+        // files, is the one file the server tells browsers not to keep.
+        entryFileNames: "app-[hash].js",
+        chunkFileNames: "[name]-[hash].js",
+        assetFileNames: "assets/[name]-[hash].[ext]",
       },
     },
   },
