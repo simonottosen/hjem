@@ -23,7 +23,7 @@ go run app/main.go --port 9090 --db-file custom.db
 cd frontend
 npm install
 npm run dev     # Dev server at :3000, proxies /api to localhost:8080
-npm run build   # tsc + vite build → dist/app.bundle.js (CSS injected into JS)
+npm run build   # tsc + vite build → dist/index.html + dist/app-<hash>.js (CSS injected into JS)
 ```
 
 ### Docker (full stack)
@@ -167,7 +167,8 @@ Specialized sub-agents in `.claude/agents/` can be invoked for specific tasks:
 
 ### Key design decisions
 - No WebSocket — async work uses HTTP polling
-- CSS is injected into `app.bundle.js` (single file output); don't try to import a separate CSS file
+- CSS is injected into the main bundle (single file output); don't try to import a separate CSS file
+- Every built file but `index.html` is named by a hash of its content (`vite.config.ts`), so `/dist/` serves them as immutable and only the page itself as `no-cache`
 - The look is set by the tokens in `src/index.css`: white, warm near-black type, warm greys and one accent. The accent (`chart-1`) is the user's own home wherever it is drawn; what it is compared with is grey (`chart-2`). Up and down are not coloured green and red. Light only, no dark theme
 - Headlines are set in Newsreader (`font-serif`, from `@fontsource-variable/newsreader`), whose files are emitted to `dist/assets/` and served by the app itself, so no request leaves for a font host; body text is the system font
 - Dev proxy: Vite forwards `/api` and `/download` to `:8080`, so frontend and backend can run separately in development

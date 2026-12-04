@@ -867,6 +867,9 @@ var indexBytes []byte
 func (s *server) handleIndex() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// The page names this build's files by their content hash, so a kept
+		// copy would ask for files the next deploy no longer has.
+		w.Header().Set("Cache-Control", "no-cache")
 		w.Write(indexBytes)
 	}
 }
@@ -894,9 +897,14 @@ func (s *server) handleDist() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		// Chunk names carry no content hash, so a cached copy from a previous
-		// deploy is a wrong copy under a right name.
-		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		// Every name but index.html carries a hash of its content (see
+		// vite.config.ts), so a copy kept under a name is always the right
+		// one, and a browser need not ask again.
+		if r.URL.Path == "index.html" {
+			w.Header().Set("Cache-Control", "no-cache")
+		} else {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
 		files.ServeHTTP(w, r)
 	}))
 }
