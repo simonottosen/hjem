@@ -166,7 +166,16 @@ export function DashboardLayout({
       <Divider />
       <Section
         title="Sådan er tallet lavet"
-        lede="Boligen er regnet på flere måder. De står på samme akse, så du kan se, hvor enige de er: en bjælke er det interval, en måde tror på, og mærket er dens tal."
+        lede="Boligen er regnet på flere måder, vist på samme akse, så du kan se, hvor enige de er."
+        info={
+          <>
+            <p>En bjælke er det interval, en måde tror på, og mærket er dens tal.</p>
+            <p>
+              Intervallerne er ikke sikre grænser: da vi prøvede beregningen på tidligere salg, lå omkring halvdelen af
+              de faktiske priser inden for.
+            </p>
+          </>
+        }
       >
         <EstimateMethods data={data} adjusted={adjusted} />
       </Section>
@@ -177,6 +186,12 @@ export function DashboardLayout({
           <Section
             title="Din bolig mod naboerne"
             lede="Hvor boligen ligger blandt de sammenlignelige naboer: da den sidst blev solgt, og i dag."
+            info={
+              <p>
+                Hver prik er en sammenlignelig nabo, sat efter hvad den solgte for pr. m² mod den typiske nabo. Jo
+                større prik, jo mere tæller den. Din bolig er ◆. Peg på en prik, eller tryk på den, for at se naboen.
+              </p>
+            }
           >
             <NeighbourComparison
               estimate={adjusted}
@@ -211,10 +226,18 @@ export function DashboardLayout({
         lede={
           <>
             {nSales} salg fra {nAddresses} adresser.
-            {weights.size > 0 &&
-              ` De ${weights.size}, der ligner din bolig mest, tæller med i estimatet: jo længere bjælke under "Vægt", jo mere.`}{" "}
-            Fjern et flueben for at holde en adresse ude.
             {excludedAddrs.size > 0 && ` ${excludedAddrs.size} adresser er holdt ude.`}
+          </>
+        }
+        info={
+          <>
+            {weights.size > 0 && (
+              <p>
+                De {weights.size}, der ligner din bolig mest, tæller med i estimatet: jo længere bjælke under
+                "Vægt", jo mere.
+              </p>
+            )}
+            <p>Fjern et flueben for at holde en adresse ude.</p>
           </>
         }
       >

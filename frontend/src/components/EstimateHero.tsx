@@ -2,6 +2,7 @@ import type { LookupResponse } from "@/lib/types";
 import { soldBeforeBuilt, type AdjustedEstimate } from "@/lib/compute";
 import { ownSales } from "@/lib/estimates";
 import { formatDKK, formatDate, formatMio, formatSqm } from "@/lib/formatting";
+import { InfoButton } from "./InfoButton";
 
 interface EstimateHeroProps {
   data: LookupResponse;
@@ -13,7 +14,11 @@ interface EstimateHeroProps {
 const CONFIDENCE = { high: "Høj", medium: "Middel", low: "Lav" } as const;
 
 // The span the estimate is believed to lie in, with the estimate marked on it,
-// in kroner and, where the home's size is known, per m².
+// in kroner and, where the home's size is known, per m². It is the comps'
+// spread, and a reader would take it for where the price will land, which it
+// is about half the time: replayed on earlier sales (cmd/backtest, block sales
+// left out), 57 % of the prices since 2021 fell inside the comps range, and
+// 52 % inside the range adjusted for a young house's age. The ⓘ says so.
 function RangeBar({ low, high, value, size }: { low: number; high: number; value: number; size: number }) {
   const at = high > low ? Math.min(1, Math.max(0, (value - low) / (high - low))) : 0.5;
   return (
@@ -39,7 +44,18 @@ function RangeBar({ low, high, value, size }: { low: number; high: number; value
           <span>{formatSqm(high / size)}</span>
         </div>
       )}
-      <p className="mt-1 text-xs text-faint">Bedste estimerede interval</p>
+      <p className="mt-1 flex items-center justify-center gap-1 text-xs text-faint">
+        Bedste estimerede interval
+        <InfoButton label="Om intervallet">
+          <p>
+            Intervallet viser, hvor meget priserne på de sammenlignelige boliger spreder sig omkring estimatet.
+          </p>
+          <p>
+            Det er ikke et interval, prisen med sikkerhed lander i. Da vi prøvede beregningen på tidligere salg, lå
+            omkring halvdelen af de faktiske priser inden for intervallet, og resten både over og under.
+          </p>
+        </InfoButton>
+      </p>
     </div>
   );
 }

@@ -40,6 +40,12 @@
 //     price information, so this is not leakage, but a home extended since the
 //     sale is scored against the wrong size.
 //
+//   - A block sale, one price for a whole building listed on each of its flats,
+//     is not held out: the server keeps such sales out of the comps
+//     (filterBuildingSales), and the price is not what any one home fetched.
+//     Left in, the few hundred of them made the error's tail, a 62 m² flat
+//     "sold" for 46.9 M kr, and pulled the range's hit rate down with them.
+//
 //   - Only sales Boliga calls "Alm. Salg" are stored at all. The error here is
 //     the error on ordinary arm's-length transactions; it says nothing about
 //     the homes that never change hands.
@@ -103,11 +109,14 @@ func main() {
 		byAddr[s.AddrID] = append(byAddr[s.AddrID], s)
 	}
 
+	blocks := blockSales(addrs, sales)
+
 	// FormatLookupResponse logs a line or two per call for an operator watching
 	// one lookup. Several hundred of them would bury the report.
 	log.SetOutput(io.Discard)
 
 	var results []result
+	var skipped int
 	for _, subject := range addrs {
 		for _, held := range byAddr[subject.ID] {
 			// Without a size there is nothing to multiply a square-metre price
@@ -115,11 +124,15 @@ func main() {
 			if subject.BoligaBuildingSize == 0 || held.AmountDKK <= 0 || held.Date.Before(from) {
 				continue
 			}
+			if blocks[blockKeyOf(subject, held)] >= 3 {
+				skipped++
+				continue
+			}
 			results = append(results, evaluate(subject, addrs, byAddr, held, float64(*radius)/1000, *filter))
 		}
 	}
 
-	fmt.Printf("hold-outs: %d sales on or after %s, radius %dm, filter %d\n", len(results), *since, *radius, *filter)
+	fmt.Printf("hold-outs: %d sales on or after %s, radius %dm, filter %d (%d block sales left out)\n", len(results), *since, *radius, *filter, skipped)
 	report(results)
 }
 
@@ -127,6 +140,7 @@ type result struct {
 	hasComps   bool
 	compsErr   float64 // signed, percent
 	inBand     bool    // actual price fell inside the published [low, high]
+	offEst     float64 // |actual / estimate − 1|, percent: the ± around the estimate that would hold it
 	confidence string
 	hasSqm     bool
 	sqmErr     float64 // signed, percent
@@ -153,6 +167,7 @@ func evaluate(subject *hjem.Address, all []*hjem.Address, byAddr map[uint][]hjem
 		r.hasComps = true
 		r.compsErr = (float64(c.Value) - actual) / actual * 100
 		r.inBand = actual >= float64(c.Low) && actual <= float64(c.High)
+		r.offEst = math.Abs(actual/float64(c.Value)-1) * 100
 		r.confidence = c.Confidence
 	}
 	if mean := latestYearMean(resp.SquareMeters.Global); mean > 0 {
@@ -160,6 +175,33 @@ func evaluate(subject *hjem.Address, all []*hjem.Address, byAddr map[uint][]hjem
 		r.sqmErr = (mean*float64(subject.BoligaBuildingSize) - actual) / actual * 100
 	}
 	return r
+}
+
+type blockKey struct {
+	building string
+	date     string
+	amount   int
+}
+
+func blockKeyOf(a *hjem.Address, s hjem.Sale) blockKey {
+	return blockKey{a.StreetName + " " + a.StreetNumber, s.Date.Format("2006-01-02"), s.AmountDKK}
+}
+
+// blockSales counts the sales of each building, day and price, by the rule
+// filterBuildingSales applies to a lookup: three or more flats at one street
+// number sold on one day for one price are one sale of the building.
+func blockSales(addrs []*hjem.Address, sales []hjem.Sale) map[blockKey]int {
+	byID := map[uint]*hjem.Address{}
+	for _, a := range addrs {
+		byID[a.ID] = a
+	}
+	counts := map[blockKey]int{}
+	for _, s := range sales {
+		if a := byID[s.AddrID]; a != nil {
+			counts[blockKeyOf(a, s)]++
+		}
+	}
+	return counts
 }
 
 // known returns the sales that had already closed when the held-out one did.
@@ -261,7 +303,9 @@ func percentile(sorted []float64, p float64) float64 {
 func report(results []result) {
 	var compsErrs, sqmOnComps, sqmAll []float64
 	var inBand int
+	var offEst []float64
 	byConf := map[string][]float64{}
+	offByConf := map[string][]float64{}
 	bandByConf := map[string]int{}
 
 	for _, r := range results {
@@ -273,6 +317,8 @@ func report(results []result) {
 		}
 		compsErrs = append(compsErrs, r.compsErr)
 		byConf[r.confidence] = append(byConf[r.confidence], r.compsErr)
+		offEst = append(offEst, r.offEst)
+		offByConf[r.confidence] = append(offByConf[r.confidence], r.offEst)
 		if r.inBand {
 			inBand++
 			bandByConf[r.confidence]++
@@ -298,15 +344,27 @@ func report(results []result) {
 	if len(compsErrs) > 0 {
 		fmt.Printf("\npublished [low, high] contained the actual price in %d of %d (%.0f%%)\n",
 			inBand, len(compsErrs), float64(inBand)/float64(len(compsErrs))*100)
+		fmt.Printf("the estimate ± %.1f%% would have held 80%% of them\n", width80(offEst))
 	}
 
-	fmt.Printf("\n%-22s %6s %8s %8s %8s\n", "by stated confidence", "n", "median", "p90", "in band")
+	// "80% within" is the ± around the estimate that would have held four in
+	// five prices at that confidence: what the range would have to be to mean
+	// what a reader takes it to.
+	fmt.Printf("\n%-22s %6s %8s %8s %8s %10s\n", "by stated confidence", "n", "median", "p90", "in band", "80% within")
 	for _, c := range []string{"high", "medium", "low"} {
 		d := describe(byConf[c])
 		if d.n == 0 {
 			fmt.Printf("%-22s %6d\n", c, 0)
 			continue
 		}
-		fmt.Printf("%-22s %6d %7.1f%% %7.1f%% %7.0f%%\n", c, d.n, d.median, d.p90, float64(bandByConf[c])/float64(d.n)*100)
+		fmt.Printf("%-22s %6d %7.1f%% %7.1f%% %7.0f%%    ±%5.1f%%\n",
+			c, d.n, d.median, d.p90, float64(bandByConf[c])/float64(d.n)*100, width80(offByConf[c]))
 	}
+}
+
+// width80 is the 80th percentile of how far the prices lay from the estimate.
+func width80(off []float64) float64 {
+	sorted := append([]float64(nil), off...)
+	sort.Float64s(sorted)
+	return percentile(sorted, 0.8)
 }
