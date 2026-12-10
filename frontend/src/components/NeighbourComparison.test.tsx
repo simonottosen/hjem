@@ -127,6 +127,7 @@ it("shows a non-owner the last sale, and asks only for the condition today", () 
   expect(screen.queryByText(/Heraf stand ved købet/)).toBeNull();
   // Nothing is taken off the gap first, so there is no "rest" of it.
   expect(screen.getByText("Regnes for varigt (30 % af forskellen)")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Sådan regner vi" }));
   expect(screen.getByText(/30 % af forskellen ved seneste salg regnes for varig/)).toBeTruthy();
 });
 
@@ -214,6 +215,7 @@ it("says when a young house's age stands in for its condition today", () => {
   expect(screen.getByText("Ikke besvaret: regnet som et nyere hus fra 2022.")).toBeTruthy();
   expect(screen.getByText("Nyere hus (fra 2022)").nextSibling?.textContent).toBe("+6,0 %");
   expect(screen.queryByText(/Regnes for varigt/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Sådan regner vi" }));
   expect(screen.getByText(/Uden svar regnes et hus på højst 25 år/)).toBeTruthy();
 });
 

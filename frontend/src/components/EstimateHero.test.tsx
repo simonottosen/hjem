@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { EstimateHero } from "./EstimateHero";
 import { response } from "@/test/fixtures";
 
@@ -80,4 +80,14 @@ it("does not hold the estimate against a sale of the house that stood before", (
   // Nor is it given per m²: the old house's price over the new one's area.
   expect(screen.getByText(/Seneste salg:/).textContent).not.toMatch(/kr\/m²/);
   expect(screen.queryByText(/Estimatet ligger/)).toBeNull();
+});
+
+// The range is the comps' spread, which on earlier sales held about half of
+// the prices. The page says so one press away, not under the figure.
+it("explains what the interval holds behind its info button", () => {
+  render(<EstimateHero data={response({ comps_estimate })} adjusted={adjusted} />);
+
+  expect(screen.queryByText(/halvdelen/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Om intervallet" }));
+  expect(screen.getByRole("dialog").textContent).toMatch(/omkring halvdelen af de faktiske priser inden for intervallet/);
 });

@@ -3,6 +3,7 @@ import type { LookupResponse } from "@/lib/types";
 import type { AdjustedEstimate } from "@/lib/compute";
 import { publicValuation, simpleSqmEstimate } from "@/lib/estimates";
 import { formatDKK } from "@/lib/formatting";
+import { InfoButton } from "./InfoButton";
 
 interface EstimateMethodsProps {
   data: LookupResponse;
@@ -16,7 +17,10 @@ interface Method {
   missing?: string;
   low?: number;
   high?: number;
-  note: ReactNode;
+  // What the method is, behind an ⓘ by its name.
+  note?: ReactNode;
+  // The figures behind it, or why it has none, under the bar.
+  detail?: string;
   children?: ReactNode;
 }
 
@@ -40,7 +44,8 @@ const mio = (n: number) => `${(n / 1_000_000).toLocaleString("da-DK", { maximumF
 // far they agree can be seen and not read out of four figures: a bar for the
 // span a method believes in and a mark for its figure. The first row is the
 // one the page leads with, and has the home's own mark; the rest are grey.
-// What each method is, is said under it, where an ⓘ used to hide it.
+// What each method is waits behind an ⓘ by its name; what it rests on, its
+// kr/m² and how many homes, stays under it.
 export function EstimateMethods({ data, adjusted }: EstimateMethodsProps) {
   const primary = data.addresses?.[data.primary_idx];
   const comps = data.comps_estimate;
@@ -64,19 +69,21 @@ export function EstimateMethods({ data, adjusted }: EstimateMethodsProps) {
           value: comps.value,
           low: comps.low,
           high: comps.high,
-          note: `Vægtet ud fra nylige salg i området af boliger med lignende størrelse, antal rum, byggeår og afstand. ${kr(comps.sqm_price)} kr/m² · ${CONFIDENCE[comps.confidence]} tillid · ${comps.num_comps} boliger.`,
+          note: "Vægtet ud fra nylige salg i området af boliger med lignende størrelse, antal rum, byggeår og afstand.",
+          detail: `${kr(comps.sqm_price)} kr/m² · ${CONFIDENCE[comps.confidence]} tillid · ${comps.num_comps} boliger`,
         }
       : {
           label: "Sammenlignelige salg",
           missing: "Ikke nok data",
-          note: "For få sammenlignelige salg i området til et estimat.",
+          detail: "For få sammenlignelige salg i området til et estimat.",
         }
   );
   if (sqm) {
     methods.push({
       label: "Simpel m²-pris",
       value: sqm.value,
-      note: `Områdets gennemsnitlige kvadratmeterpris ganget med boligens størrelse: ${kr(sqm.sqmPrice)} kr/m² × ${primary?.building_size} m². Tager ikke højde for forskelle i stand, rum eller byggeår.`,
+      note: "Områdets gennemsnitlige kvadratmeterpris ganget med boligens størrelse. Tager ikke højde for forskelle i stand, rum eller byggeår.",
+      detail: `${kr(sqm.sqmPrice)} kr/m² × ${primary?.building_size} m²`,
     });
   }
   // A fetch that failed and a home with no public valuation both arrive
@@ -109,7 +116,8 @@ export function EstimateMethods({ data, adjusted }: EstimateMethodsProps) {
     methods.push({
       label: "Gns. offentlige vurderinger",
       missing: "Ikke tilgængelig",
-      note: "Kunne ikke hentes. Kilden svarede ikke denne gang, så boligen har ikke nødvendigvis ingen offentlig vurdering.",
+      detail: "Kunne ikke hentes denne gang.",
+      note: "Kilden svarede ikke, så boligen har ikke nødvendigvis ingen offentlig vurdering.",
     });
   }
 
@@ -130,7 +138,10 @@ export function EstimateMethods({ data, adjusted }: EstimateMethodsProps) {
       {methods.map((m, i) => (
         <div key={m.label} className="space-y-1.5">
           <div className="flex items-baseline justify-between gap-3">
-            <p className="font-medium">{m.label}</p>
+            <p className="flex items-center gap-1 font-medium">
+              {m.label}
+              {m.note && <InfoButton label={`Om ${m.label.toLowerCase()}`}>{m.note}</InfoButton>}
+            </p>
             <p className={`shrink-0 tabular-nums ${m.value === undefined ? "text-muted-foreground" : "font-medium"}`}>
               {m.value === undefined ? m.missing : `~${formatDKK(m.value)}`}
             </p>
@@ -178,7 +189,7 @@ export function EstimateMethods({ data, adjusted }: EstimateMethodsProps) {
               ))}
             </div>
           )}
-          <p className="text-xs text-muted-foreground">{m.note}</p>
+          {m.detail && <p className="text-xs text-muted-foreground">{m.detail}</p>}
           {m.children}
         </div>
       ))}

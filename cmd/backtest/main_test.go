@@ -127,3 +127,46 @@ func TestLatestYearMeanPicksTheNewestPricedYear(t *testing.T) {
 		t.Errorf("latestYearMean(nil) = %v, want 0", got)
 	}
 }
+
+// A building sold whole is listed on each of its flats at the building's
+// price. Three flats at one number, one day and one price are that; two are
+// not, and neither is the same price at the next number or on the next day.
+func TestBlockSalesCountByBuildingDayAndPrice(t *testing.T) {
+	day := time.Date(2016, 6, 28, 0, 0, 0, 0, time.UTC)
+	flat := func(id uint, number string) *hjem.Address {
+		a := &hjem.Address{StreetName: "Strandvejen", StreetNumber: number}
+		a.ID = id
+		return a
+	}
+	addrs := []*hjem.Address{flat(1, "10"), flat(2, "10"), flat(3, "10"), flat(4, "12")}
+	sale := func(id uint, when time.Time, amount int) hjem.Sale {
+		return hjem.Sale{AddrID: id, Date: when, AmountDKK: amount}
+	}
+	sales := []hjem.Sale{
+		sale(1, day, 46_900_000), sale(2, day, 46_900_000), sale(3, day, 46_900_000),
+		sale(4, day, 46_900_000),
+		sale(1, day.AddDate(0, 0, 1), 3_000_000), sale(2, day.AddDate(0, 0, 1), 3_000_000),
+	}
+
+	blocks := blockSales(addrs, sales)
+
+	if got := blocks[blockKeyOf(addrs[0], sales[0])]; got != 3 {
+		t.Errorf("the building's sale counts %d flats, want 3", got)
+	}
+	if got := blocks[blockKeyOf(addrs[3], sales[3])]; got != 1 {
+		t.Errorf("the same price at the next number counts %d, want 1", got)
+	}
+	if got := blocks[blockKeyOf(addrs[0], sales[4])]; got != 2 {
+		t.Errorf("two flats sold together count %d, want 2", got)
+	}
+}
+
+func TestWidth80(t *testing.T) {
+	off := []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
+	if got := width80(off); got != 9 {
+		t.Errorf("width80 = %v, want 9", got)
+	}
+	if off[0] != 1 || off[10] != 11 {
+		t.Error("width80 reordered its argument")
+	}
+}

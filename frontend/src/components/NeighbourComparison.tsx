@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { OWN_GAP_WEIGHT, type AdjustedEstimate, type Neighbour } from "@/lib/compute";
 import type { Address } from "@/lib/types";
 import { formatDKK, formatDate, formatSqm } from "@/lib/formatting";
 import { answerOwner, CONDITIONS, ConditionPicker, OwnerPicker, type HomeAnswers } from "./ConditionPicker";
+import { InfoButton } from "./InfoButton";
 
 interface NeighbourComparisonProps {
   // Null while there is nothing to adjust by: no sale of the home, no answer
@@ -52,10 +53,18 @@ function answered(a: HomeAnswers): string {
     .join(" · ");
 }
 
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+function Row({ label, value, strong, info }: { label: string; value: string; strong?: boolean; info?: ReactNode }) {
   return (
     <div className={`flex items-baseline justify-between gap-3 ${strong ? "border-t pt-1 font-medium" : ""}`}>
-      <dt className={strong ? "" : "text-muted-foreground"}>{label}</dt>
+      <dt className={strong ? "" : "text-muted-foreground"}>
+        {label}
+        {info && (
+          <>
+            {" "}
+            <InfoButton label="Sådan regner vi">{info}</InfoButton>
+          </>
+        )}
+      </dt>
       <dd className="shrink-0 tabular-nums">{value}</dd>
     </div>
   );
@@ -230,11 +239,6 @@ export function NeighbourComparison({
   return (
     <div className="space-y-6">
         <div className="space-y-3">
-          <p className="text-xs text-muted-foreground">
-            Hver prik er en sammenlignelig nabo, sat efter hvad den solgte for pr. m² mod den typiske nabo. Jo større
-            prik, jo mere tæller den. Din bolig er ◆. Peg på en prik, eller tryk på den, for at se naboen.
-          </p>
-
           <div className="space-y-1">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <p className="text-xs text-muted-foreground">
@@ -392,7 +396,22 @@ export function NeighbourComparison({
                   value={signed(estimate.conditionToday)}
                 />
               )}
-              <Row label="I dag i forhold til naboerne" value={signed(estimate.premium)} strong />
+              <Row
+                label="I dag i forhold til naboerne"
+                value={signed(estimate.premium)}
+                strong
+                info={
+                  <p>
+                    {purchase &&
+                      `${kept} % af forskellen ${atSale} regnes for varig: beliggenhed, grund og indretning. Resten er stand og tilfældigheder i den ene handel. `}
+                    {purchase?.capped && `Forskellen ${atSale} er usædvanligt stor og tæller kun med op til en grænse. `}
+                    Standen er sat i forhold til andre boliger i området, og et trin vejer mere, jo mere priserne på de
+                    sammenlignelige boliger spreder sig. Den er ikke registreret nogen steder, så dens betydning er et skøn.
+                    {estimate.ageFrom &&
+                      " Uden svar regnes et hus på højst 25 år for lidt bedre end naboerne: et nyt hus er i salg på ca. 6 % over sine sammenlignelige, faldende til ca. 1 % ved 16–25 år. Et svar om standen træder i stedet."}
+                  </p>
+                }
+              />
             </dl>
             {purchase && condition.then && condition.today && condition.then !== condition.today && (
               <p>
@@ -405,20 +424,6 @@ export function NeighbourComparison({
                 .
               </p>
             )}
-            <details className="text-xs text-muted-foreground">
-              <summary className="cursor-pointer underline decoration-foreground/30 underline-offset-2 hover:text-foreground">
-                Sådan regner vi
-              </summary>
-              <p className="mt-2">
-              {purchase &&
-                `${kept} % af forskellen ${atSale} regnes for varig: beliggenhed, grund og indretning. Resten er stand og tilfældigheder i den ene handel. `}
-              {purchase?.capped && `Forskellen ${atSale} er usædvanligt stor og tæller kun med op til en grænse. `}
-              Standen er sat i forhold til andre boliger i området, og et trin vejer mere, jo mere priserne på de
-              sammenlignelige boliger spreder sig. Den er ikke registreret nogen steder, så dens betydning er et skøn.
-              {estimate.ageFrom &&
-                " Uden svar regnes et hus på højst 25 år for lidt bedre end naboerne: et nyt hus er i salg på ca. 6 % over sine sammenlignelige, faldende til ca. 1 % ved 16–25 år. Et svar om standen træder i stedet."}
-              </p>
-            </details>
           </div>
         )}
     </div>
